@@ -26,6 +26,8 @@ from apps.loans.models import (
     ExtensionRequest,
     Notification,
 )
+from apps.messaging.models import Conversation
+from apps.messaging.review_admin import ConversationReviewAdmin
 from apps.payments.models import PaymentOperation
 from apps.payments.services import (
     RECEIPT_FAILURE,
@@ -274,6 +276,7 @@ class ItemQueryAdmin(QueryAdmin):
 
 
 data_site = DataQuerySite(name="market_data")
+data_site.register(Conversation, ConversationReviewAdmin)
 data_site.register(PaymentOperation, PaymentQueryAdmin)
 data_site.register(get_user_model(), AccountAdmin)
 data_site.register(TransferLog, DeliveryRecordAdmin)
