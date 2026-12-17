@@ -1,0 +1,61 @@
+--- before/任务B交付原件/reserve
++++ after/8a65266及当前/reserve
+@@ -4,13 +4,22 @@
+ 
+     原子关闭同物品其他待选择申请；唯一约束兜底并发下的唯一预留。
+     """
+-    application = (
+-        Application.objects.select_related("item__owner").select_for_update().get(pk=application_id)
+-    )
++    from apps.accounts.services import is_verified
++    from apps.catalog.models import Item
++    from apps.catalog.services import RESERVATION_REASON, can_display, change_availability
++    from apps.loans.services import create_agreement, notify_transfer
++
++    item_id = Application.objects.values_list("item_id", flat=True).get(pk=application_id)
++    item = Item.objects.select_for_update().get(pk=item_id)
++    application = Application.objects.select_for_update().get(pk=application_id)
+     if application.status != Application.Status.PENDING:
+         raise ValidationError("该申请已处理，请刷新后重试")
+-    if application.item.owner_id != actor.id:
++    if item.owner_id != actor.id:
+         raise PermissionDenied("只有物主可以选择申请人")
++    if not can_display(item_id=item.pk) or _item_kind(item) != application.kind:
++        raise ValidationError("物品状态或流转类型已变更，不能预留")
++    if not is_verified(user_id=application.applicant_id):
++        raise ValidationError("申请人已无校内认证资格")
+ 
+     # 借用再次检查资格（CP-ST-04）
+     if application.kind == Application.Kind.BORROW:
+@@ -31,12 +40,14 @@
+         item_id=application.item_id, status=Application.Status.PENDING
+     ).update(status=Application.Status.CLOSED, close_reason="物主选择了其他申请人")
+ 
+-    amount = _fixed_amount(application.item, application.kind)
++    amount = _fixed_amount(item, application.kind)
++    if application.kind != Application.Kind.DONATION and (amount is None or amount <= 0):
++        raise ValidationError("货款或押金展示金额须大于零")
+     try:
+         transfer = Transfer.objects.create(
+             application=application,
+-            item=application.item,
+-            owner=application.item.owner,
++            item=item,
++            owner=item.owner,
+             recipient=application.applicant,
+             kind=application.kind,
+             amount=amount,
+@@ -47,9 +58,10 @@
+         raise ValidationError("物品已被预留，不能重复选择") from None
+ 
+     # 通知 A：物品已预留（不可再申请）
+-    from apps.catalog.services import change_availability  # A
+-
+-    change_availability(item_id=application.item_id, available=False, reason="已预留")
++    change_availability(item_id=item.pk, available=False, reason=RESERVATION_REASON)
++    if transfer.kind == Transfer.Kind.BORROW:
++        create_agreement(transfer=transfer)
+ 
+     _log(transfer, actor, "reserve", "", Transfer.Status.RESERVED, "选择申请人并预留")
++    notify_transfer(transfer, event="transfer.reserved", title="流转已预留，请查看交付安排")
+     return transfer

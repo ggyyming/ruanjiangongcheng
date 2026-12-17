@@ -6,7 +6,8 @@ from uuid import uuid4
 
 from django.core.exceptions import PermissionDenied
 from django.core.files.storage import default_storage
-from django.db import transaction
+from django.db import OperationalError, connection, transaction
+from django.db.models import F
 from django.utils import timezone
 
 from .models import (
@@ -466,32 +467,44 @@ def open_dispute(agreement, actor, kind, description, materials=""):
     return dispute
 
 
-@transaction.atomic
 def add_dispute_attachment(dispute, actor, upload):
     """当事双方在争议处理中补充图片证据；关闭后只保留受控下载（CP-D-22）。"""
-    dispute = Dispute.objects.select_for_update().select_related("agreement").get(pk=dispute.pk)
-    if not dispute.is_party(actor):
-        raise PermissionDenied("仅本次争议的当事双方可以补充材料。")
-    if dispute.status != Dispute.Status.OPEN:
-        raise LoanError("争议已关闭，不能补充附件。")
-    if dispute.attachments.count() >= DisputeAttachment.MAX_PER_DISPUTE:
-        raise LoanError("每个争议最多保存五份附件。")
-
-    extension, content_type = DisputeAttachment.FORMATS[upload.image_format]
-    storage_key = default_storage.save(f"disputes/{uuid4().hex}{extension}", upload)
+    storage_key = None
     try:
-        attachment = DisputeAttachment.objects.create(
-            dispute=dispute,
-            uploaded_by=actor,
-            original_name=os.path.basename(upload.name.replace("\\", "/"))[:255],
-            content_type=content_type,
-            size=upload.size,
-            storage_key=storage_key,
-        )
-    except Exception:
-        default_storage.delete(storage_key)
+        with transaction.atomic():
+            # SQLite 的 select_for_update 不加行锁，读取限额前先取得写锁。
+            Dispute.objects.filter(pk=dispute.pk).update(status=F("status"))
+            dispute = (
+                Dispute.objects.select_for_update().select_related("agreement").get(pk=dispute.pk)
+            )
+            if not dispute.is_party(actor):
+                raise PermissionDenied("仅本次争议的当事双方可以补充材料。")
+            if dispute.status != Dispute.Status.OPEN:
+                raise LoanError("争议已关闭，不能补充附件。")
+            if dispute.attachments.count() >= DisputeAttachment.MAX_PER_DISPUTE:
+                raise LoanError("每个争议最多保存五份附件。")
+
+            extension, content_type = DisputeAttachment.FORMATS[upload.image_format]
+            storage_key = default_storage.save(f"disputes/{uuid4().hex}{extension}", upload)
+            attachment = DisputeAttachment.objects.create(
+                dispute=dispute,
+                uploaded_by=actor,
+                original_name=os.path.basename(upload.name.replace("\\", "/"))[:255],
+                content_type=content_type,
+                size=upload.size,
+                storage_key=storage_key,
+            )
+            _log(dispute, "attachment_added", actor, attachment.original_name)
+    except Exception as exc:
+        if storage_key is not None:
+            default_storage.delete(storage_key)
+        if (
+            isinstance(exc, OperationalError)
+            and connection.vendor == "sqlite"
+            and "locked" in str(exc).lower()
+        ):
+            raise LoanError("附件正在保存，请稍后重新上传。") from exc
         raise
-    _log(dispute, "attachment_added", actor, attachment.original_name)
     return attachment
 
 
