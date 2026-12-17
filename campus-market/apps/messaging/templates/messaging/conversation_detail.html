@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ conversation.item.name }} · {{ other.username }}{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'messaging:list' %}">← 我的私信</a>
+<header class="page-header">
+  <div>
+    <p class="eyebrow"><span></span> 与 {{ other.username }} 的私信</p>
+    <h1>{{ conversation.item.name }}</h1>
+  </div>
+</header>
+{% include "messaging/_dm_thread.html" %}
+<section class="card">
+  <form method="post">
+    {% csrf_token %}
+    {{ form.body }}
+    {% for error in form.body.errors %}<p class="error">{{ error }}</p>{% endfor %}
+    <p class="hint">消息会经过敏感词检查，授权管理员可查阅聊天记录。</p>
+    <button type="submit">发送</button>
+  </form>
+</section>
+{% endblock %}
