@@ -2,6 +2,12 @@
 
 This repository uses Codex as a coding agent. Follow these instructions when reading, editing, testing, or reviewing code in this project.
 
+## Project Files Only
+
+* Keep this workspace for project code, shared documentation, and team deliverables.
+* Create and store personal files, including individual coursework, reports, drafts, and supporting materials, outside the repository. Use the user's Documents folder unless they specify another external location.
+* Before committing or packaging the project, check the file list and exclude personal materials. Do not use ignored folders inside the repository for personal storage.
+
 ## Core Working Style
 
 Prefer careful, minimal, verifiable changes over fast but speculative implementation.

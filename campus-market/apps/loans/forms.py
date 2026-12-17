@@ -70,13 +70,20 @@ class DisputeAttachmentForm(forms.Form):
         if upload.size > DisputeAttachment.MAX_BYTES:
             raise forms.ValidationError("图片不能超过 5 MiB。")
         upload.seek(0)
-        with Image.open(upload) as image:
-            image_format = image.format
-            width, height = image.size
-        upload.seek(0)
-        if image_format not in DisputeAttachment.FORMATS:
-            raise forms.ValidationError("只接受 JPEG 或 PNG 图片。")
-        if width > DisputeAttachment.MAX_DIMENSION or height > DisputeAttachment.MAX_DIMENSION:
-            raise forms.ValidationError("图片宽高各不能超过 4096 像素。")
+        try:
+            with Image.open(upload) as image:
+                image_format = image.format
+                if image_format not in DisputeAttachment.FORMATS:
+                    raise forms.ValidationError("只接受 JPEG 或 PNG 图片。")
+                if (
+                    image.width > DisputeAttachment.MAX_DIMENSION
+                    or image.height > DisputeAttachment.MAX_DIMENSION
+                ):
+                    raise forms.ValidationError("图片宽高各不能超过 4096 像素。")
+                image.load()
+        except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
+            raise forms.ValidationError("图片数据损坏，无法读取。") from exc
+        finally:
+            upload.seek(0)
         upload.image_format = image_format
         return upload

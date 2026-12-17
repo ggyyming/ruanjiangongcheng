@@ -16,3 +16,9 @@ build/
 *.egg-info/
 /campus-market/var/uploads/
 
+# Personal coursework belongs outside the project.
+/campus-market/output/quality_review/
+个人课程报告.*
+课堂实践报告.*
+高质量编码评价报告_*.md
+
