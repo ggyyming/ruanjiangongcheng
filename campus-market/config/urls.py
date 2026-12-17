@@ -32,4 +32,5 @@ urlpatterns = [
     path("transfers/", include("apps.transfers.urls")),
     path("payments/", include("apps.payments.urls")),
     path("loans/", include("apps.loans.urls")),
+    path("messages/", include("apps.messaging.urls")),
 ]

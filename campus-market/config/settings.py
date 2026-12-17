@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "apps.transfers",
     "apps.payments",
     "apps.loans",
+    "apps.messaging",
 ]
 
 LOGIN_URL = "accounts:login"

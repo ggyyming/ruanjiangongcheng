@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>私信未读交互 · 本地样例测试页</title>
+<link rel="stylesheet" href="../inbox.css">
+<style>
+  body { font-family: system-ui, sans-serif; margin: 1.5rem auto; max-width: 880px; padding: 0 1rem; color: #233; }
+  h1 { font-size: 1.25rem; }
+  .header { display: flex; align-items: center; gap: .6rem; padding: .6rem 1rem; border: 1px solid #cfd8d3; border-radius: 10px; background: #f6faf7; }
+  .header-inbox { position: relative; display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; text-decoration: none; color: #2c6e5c; }
+  .header-inbox:hover { background: #e3efe5; }
+  svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  section { margin-top: 1.2rem; border: 1px solid #d8e2dc; border-radius: 10px; padding: 1rem 1.2rem; }
+  code { background: #eef3ef; padding: .1rem .35rem; border-radius: 5px; }
+  .row { display: flex; justify-content: space-between; padding: .55rem .8rem; border: 1px solid #d8e2dc; border-radius: 8px; margin-top: .5rem; }
+  .unread-badge { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 999px; background: #2c6e5c; color: #fff; font-size: 12px; text-align: center; }
+  .unread-badge [hidden] { display: none; }
+</style>
+</head>
+<body>
+<h1>私信未读交互 · 本地样例测试页（测试替身，不接入正式路由）</h1>
+<p>
+  当前场景：<strong id="scenario-name"></strong>　切换场景：
+  <a href="?scenario=normal">普通页</a> ·
+  <a href="?scenario=list">列表页</a> ·
+  <a href="?scenario=empty">空统计</a> ·
+  <a href="?scenario=thread">详情页</a> ·
+  <a href="?scenario=failure">失败处理</a> ·
+  <a href="?scenario=unauthorized">登录过期</a>
+</p>
+<p>已读提交次数：<strong id="read-count">0</strong>（验证“仅详情页且页面可见才提交已读”）。</p>
+
+<div class="header">
+  <a class="header-inbox dm-link" id="dm-link" href="#" aria-label="私信" title="私信">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v12H8l-4 4V5Zm3 3h10v2H7V8Zm0 4h7v2H7v-2Z"/></svg>
+    <span class="dm-badge" id="dm-badge" hidden></span>
+  </a>
+  <span>模拟顶部导航（私信入口 + 红点）</span>
+</div>
+
+<section id="scenario-body"></section>
+
+<form id="dm-csrf" hidden><input type="hidden" name="csrfmiddlewaretoken" value="sample-csrf-token"></form>
+<script id="dm-config" data-unread-url="/messages/unread/" data-read-url="/messages/read/" data-list-url="/messages/"></script>
+<script>
+  const readCountEl = document.getElementById("read-count");
+  let readCount = 0;
+
+  const SCENARIOS = {
+    normal: {
+      name: "普通页（有未读）",
+      unread: { total: 3, by_conversation: { "11": 2, "12": 1 } },
+      html:
+        "<p>普通页面：无 #dm-list / #dm-thread 节点，只查统计。</p>" +
+        "<p>预期：红点显示 <code>3</code>；链接无障碍文本为“私信，3 条未读”；已读提交次数保持 0。</p>",
+    },
+    list: {
+      name: "列表页",
+      unread: { total: 3, by_conversation: { "11": 2, "12": 1 } },
+      listHtml:
+        '<div id="dm-list">' +
+        '<div class="row"><span>会话 11（示例）</span><span class="unread-badge"><span data-dm-unread="11" hidden></span></span></div>' +
+        '<div class="row"><span>会话 12（示例）</span><span class="unread-badge"><span data-dm-unread="12" hidden></span></span></div>' +
+        "</div>",
+      html:
+        '<div id="dm-list">' +
+        '<div class="row"><span>会话 11（示例）</span><span class="unread-badge"><span data-dm-unread="11" hidden></span></span></div>' +
+        '<div class="row"><span>会话 12（示例）</span><span class="unread-badge"><span data-dm-unread="12" hidden></span></span></div>' +
+        "</div>" +
+        "<p>预期：行内未读分别为 <code>2</code> 和 <code>1</code>；红点显示 <code>3</code>；仅看列表不标已读（提交次数保持 0）。</p>",
+    },
+    empty: {
+      name: "空统计（清零后）",
+      unread: { total: 0, by_conversation: {} },
+      html: "<p>预期：红点隐藏（hidden），链接无障碍文本为“私信”。</p>",
+    },
+    thread: {
+      name: "详情页（会话 11，展示到 102）",
+      unread: { total: 3, by_conversation: { "11": 2, "12": 1 } },
+      onRead: function (b, cid, tid) {
+        readCount += 1;
+        readCountEl.textContent = String(readCount);
+        return { total: 1, by_conversation: { "12": 1 } };
+      },
+      threadHtml:
+        '<div id="dm-thread" data-conversation-id="11" data-through-id="102"><p>会话 11 的消息（示例）……</p></div>',
+      html:
+        '<div id="dm-thread" data-conversation-id="11" data-through-id="102"><p>会话 11 的消息（示例）……</p></div>' +
+        "<p>预期：首屏展示后提交已读（提交次数变为 1），红点更新为 <code>1</code>（仅会话 12 未读）。" +
+        "后续轮询再次提交同一编号，红点仍为 <code>1</code>（服务端不覆盖首次阅读时间）。" +
+        "切换标签页隐藏期间不新增提交。</p>",
+    },
+    failure: {
+      name: "失败处理（列表刷新失败）",
+      unread: { total: 3, by_conversation: { "11": 2, "12": 1 } },
+      failList: true,
+      listHtml: '<div id="dm-list"><p>这是不应该出现的新片段</p></div>',
+      html:
+        '<div id="dm-list">' +
+        '<div class="row"><span>会话 11（原状态）</span><span class="unread-badge"><span data-dm-unread="11" hidden></span></span></div>' +
+        "</div>" +
+        "<p>预期：刷新失败时保留原片段（不出现“不应该出现的新片段”），行内未读保持 <code>2</code>；10 秒后自动重试。</p>",
+    },
+    unauthorized: {
+      name: "登录过期（首次成功后请求 401）",
+      unread: { total: 3, by_conversation: { "11": 2, "12": 1 } },
+      unauthorized: true,
+      html:
+        '<div id="dm-thread" data-conversation-id="11" data-through-id="102"><p>会话 11 的消息（示例）……</p></div>' +
+        "<p>预期：首屏正常显示红点 <code>3</code>；随后提交已读遇 401，停止轮询与已读提交，提交次数保持 0（无误读）。</p>",
+    },
+  };
+
+  const key = new URLSearchParams(location.search).get("scenario") || "normal";
+  const scenario = SCENARIOS[key] || SCENARIOS.normal;
+  window.DM_BOOTSTRAP = { ...scenario };
+  document.getElementById("scenario-name").textContent = scenario.name;
+  document.getElementById("scenario-body").innerHTML = scenario.html;
+</script>
+<script defer src="../inbox.js"></script>
+</body>
+</html>
