@@ -6,20 +6,45 @@
 <p><a href="{% url 'group-create' teaching_class.pk %}">创建小组</a></p>
 <div class="table-scroll">
     <table>
-        <thead><tr><th scope="col">小组</th><th scope="col">提交状态</th><th scope="col">作品</th></tr></thead>
-        <tbody>
-            {% for group in groups %}
+        <thead>
             <tr>
-                <th scope="row">{{ group.name }}</th>
-                {% if group.work %}
+                <th scope="col">小组</th>
+                <th scope="col">提交状态</th>
+                <th scope="col">最新版本</th>
+                <th scope="col">审查状态</th>
+                <th scope="col">待复核</th>
+                <th scope="col">待核实</th>
+                <th scope="col">历史未结</th>
+                <th scope="col">作品</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for view in group_views %}
+            <tr>
+                <th scope="row">{{ view.group.name }}</th>
+                {% if view.group.work %}
                 <td>已提交 · 成员已锁定</td>
-                <td><a href="{% url 'work-detail' group.work.pk %}">{{ group.work.title }}</a></td>
+                <td>{% if view.latest %}v{{ view.latest.number }}{% else %}—{% endif %}</td>
+                {% if view.summary.status == "failed" %}
+                <td>审查失败</td><td>—</td><td>—</td><td>—</td>
+                {% elif view.summary.status == "completed" %}
+                <td>已完成</td>
+                <td>{{ view.summary.pending_count }}</td>
+                <td>{{ view.summary.unverified_count }}</td>
+                <td>{% if view.summary.has_history_open %}有{% else %}无{% endif %}</td>
+                {% elif view.summary.status %}
+                <td>{{ view.summary.status }}</td><td>—</td><td>—</td><td>—</td>
                 {% else %}
-                <td>未提交</td><td>—</td>
+                <td>—</td><td>—</td><td>—</td><td>—</td>
+                {% endif %}
+                <td><a href="{% url 'work-detail' view.group.work.pk %}">{{ view.group.work.title }}</a></td>
+                {% else %}
+                <td>未提交</td>
+                <td colspan="6">—</td>
                 {% endif %}
             </tr>
             {% empty %}
-            <tr><td colspan="3">暂无小组。</td></tr>
+            <tr><td colspan="8">暂无小组。</td></tr>
             {% endfor %}
         </tbody>
     </table>

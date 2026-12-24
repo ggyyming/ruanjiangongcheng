@@ -7,6 +7,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from .forms import AssignmentForm, ClassForm, GroupForm, JoinForm
 from .models import Enrollment, StudyGroup, TeachingClass, User, Work
+from .services import assignment_error
 
 
 @login_required
@@ -75,7 +76,7 @@ def class_detail(request, class_id):
         enrollments = teaching_class.enrollment_set.select_related("student", "group")
         context = {
             "teaching_class": teaching_class,
-            "groups": groups,
+            "group_views": [group_view(group) for group in groups],
             "enrollments": enrollments.order_by("student__username"),
         }
         return render(request, "classroom/teacher.html", context)
@@ -129,8 +130,9 @@ def assign_group(request, class_id, enrollment_id):
             group = form.cleaned_data["group"]
             if group.pk == enrollment.group_id:
                 return redirect("class-detail", class_id=class_id)
-            if Work.objects.filter(group_id__in=[enrollment.group_id, group.pk]).exists():
-                form.add_error("group", "已提交作品的小组成员名单已锁定。")
+            error = assignment_error(enrollment, group)
+            if error:
+                form.add_error("group", error)
             else:
                 enrollment.group = group
                 enrollment.save(update_fields=["group"])
@@ -155,3 +157,20 @@ def work_detail(request, work_id):
         raise PermissionDenied
     work = get_object_or_404(works, pk=work_id)
     return render(request, "classroom/work.html", {"work": work})
+
+
+def group_view(group):
+    """构建班级总览中每个小组的展示数据（最新版本与审查摘要）。
+
+    ``submissions`` 与 ``reviews`` 由 A、B 提供，本函数仅在负责教师访问
+    已提交组时调用；未提交组不查询版本或摘要。
+    """
+    view = {"group": group, "latest": None, "summary": None}
+    work = getattr(group, "work", None)
+    if work is not None:
+        from reviews import services as review_services
+        from submissions.models import DocumentVersion
+
+        view["latest"] = DocumentVersion.objects.filter(work_id=work.id).order_by("-number").first()
+        view["summary"] = review_services.review_summary(work_id=work.id)
+    return view
