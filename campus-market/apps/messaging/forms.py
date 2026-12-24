@@ -9,9 +9,11 @@ from django import forms
 
 class MessageForm(forms.Form):
     body = forms.CharField(
-        widget=forms.Textarea(
-            attrs={"rows": 3, "placeholder": "输入消息…", "autocomplete": "off"}
-        ),
-        label="",
+        widget=forms.Textarea(attrs={"rows": 3, "placeholder": "输入消息…", "autocomplete": "off"}),
+        label="消息内容",
         required=False,
     )
+
+
+class PersonalMessageForm(MessageForm):
+    username = forms.CharField(label="对方用户名", max_length=150)

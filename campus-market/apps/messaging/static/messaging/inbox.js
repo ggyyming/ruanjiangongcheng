@@ -1,4 +1,4 @@
-/* B 包：私信未读红点、分会话数字与已读提交（普通用户页面通用）。
+/* B 包：个人私信、咨询私信未读红点与已读提交。
  *
  * 规则：
  * - 首次加载、切回前台及前台每 10 秒刷新统计；普通页只查统计。
@@ -144,7 +144,13 @@
 
   function renderStats(stats) {
     state.stats = stats;
-    const total = stats.total;
+    const consultations = stats.consultations || 0;
+    const total = stats.total - consultations;
+    document.querySelectorAll(".consultation-badge").forEach((span) => {
+      span.hidden = consultations === 0;
+      span.textContent = consultations > 99 ? "99+" : String(consultations);
+      span.setAttribute("aria-label", `咨询私信，${consultations} 条未读`);
+    });
     if (badge) {
       badge.hidden = total === 0;
       badge.textContent = total > 99 ? "99+" : String(total);
@@ -168,8 +174,17 @@
     const holder = document.createElement("template");
     holder.innerHTML = html.trim();
     const freshRoot = holder.content.querySelector(node.id ? `#${node.id}` : null);
-    if (!freshRoot) return; // 缺少预期节点：不替换
+    if (!freshRoot) return false;
+    if (node === threadNode) {
+      if (freshRoot.dataset.conversationId !== node.dataset.conversationId) return false;
+      if (freshRoot.dataset.throughId) {
+        node.dataset.throughId = freshRoot.dataset.throughId;
+      } else {
+        delete node.dataset.throughId;
+      }
+    }
     node.innerHTML = freshRoot.innerHTML;
+    return true;
   }
 
   // ---------- 轮询与已读 ----------
@@ -208,7 +223,7 @@
     try {
       const html = await api.refreshThread();
       if (epoch !== state.epoch || !visible()) return;
-      replaceFragment(threadNode, html);
+      if (!replaceFragment(threadNode, html)) return;
       await submitReadIfNeeded(epoch);
     } catch {
       // 失败保留原状态，下一轮再试
@@ -238,6 +253,7 @@
     if (!visible() || state.stopped) return;
     const epoch = ++state.epoch;
     await refreshStats(epoch);
+    if (epoch !== state.epoch || state.stopped || !visible()) return;
     if (listNode) {
       await refreshList(epoch);
     } else if (threadNode) {
@@ -252,7 +268,7 @@
   }
 
   function startPolling() {
-    state.stopped = false;
+    if (state.stopped) return;
     tick();
     if (!state.timer) {
       state.timer = window.setInterval(tick, POLL_MS);

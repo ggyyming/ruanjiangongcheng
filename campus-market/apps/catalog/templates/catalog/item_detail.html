@@ -38,8 +38,10 @@
     {% if item.flow_type == '出售' %}<p class="price-line">{% if item.price is not None %}¥{{ item.price }}{% else %}价格待确认{% endif %}</p>
     {% elif item.flow_type == '出借' %}<p class="price-line">{% if item.deposit_display is not None %}¥{{ item.deposit_display }}{% else %}押金待约定{% endif %}</p><p class="hint">实际押金金额以双方约定为准。</p>
     {% else %}<p class="price-line">免费赠送</p>{% endif %}
-    {% if public and verified and not is_owner and not is_staff %}
-      <a class="button secondary" href="{% url 'messaging:start' item.id %}">联系物主</a>
+    {% if public and not is_owner %}
+      {% if verified or is_staff %}
+        <a class="button secondary" href="{% url 'messaging:start' item.id %}">联系物主</a>
+      {% endif %}
     {% endif %}
     {% if can_apply %}
       <form method="post" action="{% url 'transfers:apply' item.id %}">

@@ -8,6 +8,9 @@
     <p>在校内买卖、赠送和借用物品。让闲置好物继续派上用场。</p>
     <div class="actions">
       <a class="button" href="#market-list">浏览物品 <span aria-hidden="true">↓</span></a>
+      {% if user.is_authenticated %}
+        <a class="button secondary" href="{% url 'messaging:consultations' %}">咨询私信 <span class="consultation-badge" hidden></span></a>
+      {% endif %}
       {% if can_publish %}
         <a class="button secondary" href="{% url 'items:create' %}">发布物品</a>
       {% elif not user.is_authenticated %}

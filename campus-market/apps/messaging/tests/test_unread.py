@@ -213,15 +213,15 @@ class UnreadApiTest(TestCase):
             401,
         )
 
-    def test_staff_forbidden(self):
+    def test_staff_cannot_read_other_users_messages(self):
         self.client.force_login(self.staff)
-        self.assertEqual(self.client.get(UNREAD_URL).status_code, 403)
+        self.assertEqual(self.client.get(UNREAD_URL).json()["total"], 0)
         self.assertEqual(
             self.client.post(
                 READ_URL,
                 {"conversation_id": self.conv11.id, "through_id": self.m102.id},
             ).status_code,
-            403,
+            404,
         )
 
     def test_csrf_bypass_rejected(self):
@@ -255,9 +255,9 @@ class UnreadApiTest(TestCase):
         )
         notification.refresh_from_db()
         self.assertIsNone(notification.read_at)
-        # 反向验证：管理员查看统计被拒，且用户消息未被改
+        # 管理员仅能查看自己的未读统计。
         self.client.force_login(self.staff)
-        self.assertEqual(self.client.get(UNREAD_URL).status_code, 403)
+        self.assertEqual(self.client.get(UNREAD_URL).json()["total"], 0)
         for message in (self.m101, self.m102, self.m103):
             message.refresh_from_db()
         self.assertIsNotNone(self.m101.read_at)

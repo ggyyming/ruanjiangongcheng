@@ -24,14 +24,13 @@ class NavigationSmokeTest(TestCase):
         self.assertContains(resp, 'id="dm-csrf"')
         self.assertContains(resp, "messaging/inbox.js")
         self.assertContains(resp, "messaging/inbox.css")
-        # 列表路由未接入时入口不破坏页面（href 回退为 #）
-        self.assertContains(resp, 'href="#"')
+        self.assertContains(resp, f'href="{reverse("messaging:list")}"')
 
-    def test_staff_pages_have_no_dm_entry(self):
+    def test_staff_pages_include_dm_entry(self):
         self.client.force_login(self.staff)
         resp = self.client.get(reverse("items:list"))
-        self.assertNotContains(resp, 'id="dm-link"')
-        self.assertNotContains(resp, "messaging/inbox.js")
+        self.assertContains(resp, 'id="dm-link"')
+        self.assertContains(resp, "messaging/inbox.js")
 
     def test_anonymous_pages_have_no_dm_entry(self):
         resp = self.client.get(reverse("items:list"))

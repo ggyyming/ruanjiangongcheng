@@ -1,9 +1,11 @@
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Greatest, Least
 
 
 class Conversation(models.Model):
-    item = models.ForeignKey("catalog.Item", on_delete=models.PROTECT, related_name="+")
+    # 个人私信不关联物品，owner 记录首条消息的接收人。
+    item = models.ForeignKey("catalog.Item", on_delete=models.PROTECT, related_name="+", null=True)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     initiator = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
@@ -16,6 +18,12 @@ class Conversation(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["item", "owner", "initiator"], name="messaging_unique_conversation"
+            ),
+            models.UniqueConstraint(
+                Least("owner", "initiator"),
+                Greatest("owner", "initiator"),
+                condition=models.Q(item__isnull=True),
+                name="messaging_unique_personal_pair",
             ),
             models.CheckConstraint(
                 condition=~models.Q(owner=models.F("initiator")),

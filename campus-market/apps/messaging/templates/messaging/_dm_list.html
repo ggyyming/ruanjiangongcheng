@@ -4,7 +4,7 @@
       <span data-dm-unread="{{ entry.conversation.id }}" hidden></span>
       <div class="dm-item-head">
         <strong>{{ entry.other.username }}</strong>
-        <span class="muted">{{ entry.conversation.item.name }}</span>
+        <span class="muted">{{ entry.conversation.item.name|default:"个人私信" }}</span>
       </div>
       <p class="dm-excerpt muted">
         {% if entry.last %}{{ entry.last.body|truncatechars:40 }}{% else %}暂无消息{% endif %}
@@ -12,6 +12,6 @@
       {% if entry.last %}<time class="muted">{{ entry.last.created_at|date:"m-d H:i" }}</time>{% endif %}
     </a>
   {% empty %}
-    <p class="muted">还没有私信会话。</p>
+    <p class="muted">{% if consultations %}还没有物品咨询。{% else %}还没有个人私信。{% endif %}</p>
   {% endfor %}
 </div>

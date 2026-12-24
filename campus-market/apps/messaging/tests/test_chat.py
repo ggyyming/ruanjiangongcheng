@@ -1,12 +1,4 @@
-"""私信发送与页面测试（A1）。
-
-C0 的敏感词检查尚未接入，本文件用替身模块 ``apps.messaging.moderation``，
-放行与拦截由测试逐个控制；真实词表检查接入后应移除该替身。
-"""
-
-import sys
-from types import ModuleType
-from unittest.mock import MagicMock
+"""私信发送与页面测试，使用实际敏感词检查。"""
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -21,21 +13,9 @@ from apps.messaging.models import Conversation, Message
 
 User = get_user_model()
 
-# C0 未接入：注入替身模块，仅限测试。
-_MODERATION = ModuleType("apps.messaging.moderation")
-_MODERATION.validate_message_body = MagicMock(return_value=None)
-sys.modules["apps.messaging.moderation"] = _MODERATION
-
-
-def _reset_moderation():
-    mock = MagicMock(return_value=None)
-    _MODERATION.validate_message_body = mock
-    return mock
-
 
 class SendMessageTests(TestCase):
     def setUp(self):
-        self.moderation = _reset_moderation()
         self.owner = User.objects.create_user(username="owner")
         self.buyer = User.objects.create_user(username="buyer")
         approve(self.owner)
@@ -66,9 +46,6 @@ class SendMessageTests(TestCase):
         self.assertEqual(Conversation.objects.count(), 0)
 
     def test_sensitive_word_rejected_without_conversation(self):
-        self.moderation.side_effect = ValidationError(
-            "消息包含敏感词，请修改后发送", code="sensitive_word"
-        )
         with self.assertRaises(ValidationError) as ctx:
             services.send_message(actor=self.buyer, body="测试禁词", item_id=self.item.id)
         self.assertEqual(ctx.exception.code, "sensitive_word")
@@ -117,7 +94,7 @@ class SendMessageTests(TestCase):
 
     def test_offline_item_cannot_start_but_can_reply(self):
         first = services.send_message(actor=self.buyer, body="你好", item_id=self.item.id)
-        offline_item = make_item(self.owner, name="已下架物品")
+        offline_item = self.item
         offline_item.display_status = Item.DisplayStatus.OFFLINE
         offline_item.save(update_fields=["display_status"])
         with self.assertRaises(PermissionDenied):
@@ -145,7 +122,6 @@ class SendMessageTests(TestCase):
 
 class MessagingViewTests(TestCase):
     def setUp(self):
-        self.moderation = _reset_moderation()
         self.owner = User.objects.create_user(username="owner")
         self.buyer = User.objects.create_user(username="buyer")
         approve(self.owner)
@@ -156,14 +132,14 @@ class MessagingViewTests(TestCase):
 
     def test_list_has_dm_list_node(self):
         self.client.force_login(self.owner)
-        resp = self.client.get(reverse("messaging:list"))
+        resp = self.client.get(reverse("messaging:consultations"))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, 'id="dm-list"')
         self.assertContains(resp, f'data-dm-unread="{self.conversation.id}"')
 
     def test_list_fragment_omits_form(self):
         self.client.force_login(self.owner)
-        resp = self.client.get(reverse("messaging:list"), {"fragment": "1"})
+        resp = self.client.get(reverse("messaging:consultations"), {"fragment": "1"})
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, 'id="dm-list"')
         self.assertNotContains(resp, "<form")
@@ -228,13 +204,11 @@ class MessagingViewTests(TestCase):
         self.assertEqual(Message.objects.count(), before + 1)
 
     def test_post_sensitive_reply_keeps_state(self):
-        self.moderation.side_effect = ValidationError(
-            "消息包含敏感词，请修改后发送", code="sensitive_word"
-        )
         self.client.force_login(self.owner)
         before = Message.objects.count()
         resp = self.client.post(
-            reverse("messaging:detail", args=[self.conversation.id]), {"body": "敏感"}
+            reverse("messaging:detail", args=[self.conversation.id]), {"body": "dEmOwOrD"}
         )
-        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "消息包含敏感词")
+        self.assertContains(resp, "dEmOwOrD")
         self.assertEqual(Message.objects.count(), before)

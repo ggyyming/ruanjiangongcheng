@@ -7,7 +7,7 @@ from django.contrib.admin.views.main import ChangeList
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Exists, Max, OuterRef, Q
-from django.http import Http404
+from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404
 from django.template.response import TemplateResponse
 from django.utils import timezone
@@ -58,7 +58,7 @@ def _parse_datetime_filter(value, *, end=False):
     else:
         parsed = parse_datetime(value)
         if parsed is None:
-            return None
+            raise ValueError
     if timezone.is_naive(parsed):
         parsed = timezone.make_aware(parsed, timezone.get_current_timezone())
     return parsed
@@ -66,7 +66,7 @@ def _parse_datetime_filter(value, *, end=False):
 
 class ConversationFilterForm(forms.Form):
     user = forms.ModelChoiceField(
-        label="用户（物主或咨询人）",
+        label="会话参与者",
         queryset=get_user_model().objects.order_by("username"),
         required=False,
         empty_label="全部用户",
@@ -93,8 +93,12 @@ class ConversationReviewAdmin(ModelAdmin):
     query_label = "私信会话"
     actions = None
     list_per_page = 30
-    list_display = ("id", "owner", "initiator", "item", "latest_message_time")
+    list_display = ("id", "owner", "initiator", "subject", "latest_message_time")
     change_list_template = "admin/messaging/conversation_change_list.html"
+
+    @display(description="物品 / 类型")
+    def subject(self, conversation):
+        return conversation.item or "个人私信"
 
     def get_changelist(self, request, **kwargs):
         return ConversationChangeList
@@ -206,7 +210,14 @@ class ConversationReviewAdmin(ModelAdmin):
         return conversation.latest_message_at
 
     def changelist_view(self, request, extra_context=None):
+        if not self._can_view(request):
+            raise PermissionDenied
         values = self._filter_values(request)
+        try:
+            _parse_datetime_filter(values["message_after"])
+            _parse_datetime_filter(values["message_before"], end=True)
+        except ValueError:
+            return HttpResponseBadRequest("请输入有效日期，格式为 YYYY-MM-DD 或 YYYY-MM-DD HH:MM。")
         filter_form = ConversationFilterForm(
             initial={
                 "user": values["user"],
@@ -243,7 +254,9 @@ class ConversationReviewAdmin(ModelAdmin):
             **self.admin_site.each_context(request),
             "title": f"查看{self.query_label}",
             "conversation": conversation,
-            "messages": conversation.messages.select_related("sender", "recipient").order_by("id"),
+            "thread_messages": conversation.messages.select_related("sender", "recipient").order_by(
+                "id"
+            ),
             **(extra_context or {}),
         }
         return TemplateResponse(request, "admin/messaging/conversation_detail.html", context)

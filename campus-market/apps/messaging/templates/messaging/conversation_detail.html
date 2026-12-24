@@ -1,21 +1,33 @@
 {% extends "base.html" %}
-{% block title %}{{ conversation.item.name }} · {{ other.username }}{% endblock %}
+{% block title %}{{ conversation.item.name|default:"个人私信" }} · {{ other.username }}{% endblock %}
 {% block content %}
-<a class="back-link" href="{% url 'messaging:list' %}">← 我的私信</a>
+{% if conversation.item_id %}
+  <a class="back-link" href="{% url 'messaging:consultations' %}">← 咨询私信</a>
+{% else %}
+  <a class="back-link" href="{% url 'messaging:list' %}">← 我的私信</a>
+{% endif %}
 <header class="page-header">
   <div>
     <p class="eyebrow"><span></span> 与 {{ other.username }} 的私信</p>
-    <h1>{{ conversation.item.name }}</h1>
+    <h1>{{ conversation.item.name|default:"个人私信" }}</h1>
   </div>
+  {% if can_send and conversation.item_id %}
+    <a class="button secondary" href="{% url 'messaging:personal' %}?username={{ other.username|urlencode }}">发个人私信</a>
+  {% endif %}
 </header>
 {% include "messaging/_dm_thread.html" %}
+{% if can_send %}
 <section class="card">
   <form method="post">
     {% csrf_token %}
+    {{ form.body.label_tag }}
     {{ form.body }}
     {% for error in form.body.errors %}<p class="error">{{ error }}</p>{% endfor %}
     <p class="hint">消息会经过敏感词检查，授权管理员可查阅聊天记录。</p>
     <button type="submit">发送</button>
   </form>
 </section>
+{% else %}
+<p class="hint">通过校内身份审核后即可回复。</p>
+{% endif %}
 {% endblock %}

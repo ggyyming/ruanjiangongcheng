@@ -13,9 +13,9 @@
   <h1>{{ title }}</h1>
   <table>
     <tbody>
-      <tr><th>物品</th><td>{{ conversation.item }}</td></tr>
-      <tr><th>物主</th><td>{{ conversation.owner }}</td></tr>
-      <tr><th>咨询人</th><td>{{ conversation.initiator }}</td></tr>
+      <tr><th>物品 / 类型</th><td>{{ conversation.item|default:"个人私信" }}</td></tr>
+      <tr><th>{% if conversation.item_id %}物主{% else %}首条收件人{% endif %}</th><td>{{ conversation.owner }}</td></tr>
+      <tr><th>发起人</th><td>{{ conversation.initiator }}</td></tr>
       <tr><th>创建时间</th><td>{{ conversation.created_at|date:"Y-m-d H:i:s" }}</td></tr>
     </tbody>
   </table>
@@ -25,7 +25,7 @@
       <tr><th>ID</th><th>发送方</th><th>接收方</th><th>时间</th><th>正文</th></tr>
     </thead>
     <tbody>
-      {% for message in messages %}
+      {% for message in thread_messages %}
         <tr>
           <td>{{ message.id }}</td>
           <td>{{ message.sender }}</td>

@@ -9,16 +9,15 @@
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db.models import Q
+from django.db.models import Max, Q
 from django.http import Http404
 from django.shortcuts import redirect, render
 
-from apps.accounts.services import is_verified
 from apps.catalog.models import Item
 from apps.catalog.services import can_display
 from apps.messaging import services
-from apps.messaging.forms import MessageForm
-from apps.messaging.models import Conversation
+from apps.messaging.forms import MessageForm, PersonalMessageForm
+from apps.messaging.models import Conversation, Message
 
 
 def _other_party(conversation, user):
@@ -26,28 +25,51 @@ def _other_party(conversation, user):
 
 
 @login_required
-def conversation_list(request):
+def conversation_list(request, consultations=False):
     fragment = request.GET.get("fragment") == "1"
     conversations = list(
         Conversation.objects.filter(Q(owner=request.user) | Q(initiator=request.user))
+        .filter(item__isnull=not consultations)
         .select_related("item", "owner", "initiator")
-        .prefetch_related("messages")
+        .annotate(last_id=Max("messages__id"))
+        .order_by("-last_id")
     )
+    latest = Message.objects.in_bulk(c.last_id for c in conversations if c.last_id)
     entries = []
     for conversation in conversations:
-        messages = conversation.messages.order_by("id")
         entries.append(
             {
                 "conversation": conversation,
                 "other": _other_party(conversation, request.user),
-                "last": messages.last(),
+                "last": latest.get(conversation.last_id),
             }
         )
-    entries.sort(key=lambda e: e["last"].id if e["last"] else -1, reverse=True)
-    template = (
-        "messaging/dm_list_fragment.html" if fragment else "messaging/conversation_list.html"
+    template = "messaging/dm_list_fragment.html" if fragment else "messaging/conversation_list.html"
+    context = {
+        "entries": entries,
+        "consultations": consultations,
+        "can_send": not fragment and not consultations and services.can_send(request.user),
+    }
+    return render(request, template, context)
+
+
+@login_required
+def personal_start(request):
+    if not services.can_send(request.user):
+        raise PermissionDenied("仅管理员或已通过校内身份审核的用户可发起私信。")
+    form = PersonalMessageForm(
+        request.POST if request.method == "POST" else None,
+        initial={"username": request.GET.get("username", "")},
     )
-    return render(request, template, {"entries": entries, "fragment": fragment})
+    if form.is_valid():
+        try:
+            message = services.send_message(actor=request.user, **form.cleaned_data)
+        except ValidationError as exc:
+            field = "username" if exc.code == "invalid_recipient" else "body"
+            form.add_error(field, exc)
+        else:
+            return redirect("messaging:detail", conversation_id=message.conversation_id)
+    return render(request, "messaging/conversation_start.html", {"form": form})
 
 
 @login_required
@@ -55,18 +77,19 @@ def conversation_start(request, item_id):
     item = Item.objects.select_related("owner").filter(pk=item_id).first()
     if item is None:
         raise Http404("物品不存在。")
-    if not is_verified(user_id=request.user.id):
-        raise PermissionDenied("仅已通过校内身份审核的用户可发起咨询。")
+    if not services.can_send(request.user):
+        raise PermissionDenied("仅管理员或已通过校内身份审核的用户可发起咨询。")
     if item.owner_id == request.user.id:
         raise PermissionDenied("不能联系自己发布的物品。")
     if not can_display(item_id=item.id):
         raise PermissionDenied("该物品当前不可发起咨询。")
 
-    existing = Conversation.objects.filter(
-        item=item, owner=item.owner, initiator=request.user
-    ).first()
-    if existing:
-        return redirect("messaging:detail", conversation_id=existing.id)
+    if request.method == "GET":
+        existing = Conversation.objects.filter(
+            item=item, owner=item.owner, initiator=request.user
+        ).first()
+        if existing:
+            return redirect("messaging:detail", conversation_id=existing.id)
 
     form = MessageForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
@@ -95,7 +118,6 @@ def conversation_detail(request, conversation_id):
     if conversation is None:
         raise Http404("会话不存在。")
 
-    messages = list(conversation.messages.order_by("id"))
     form = MessageForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         try:
@@ -109,17 +131,17 @@ def conversation_detail(request, conversation_id):
         else:
             return redirect("messaging:detail", conversation_id=conversation.id)
 
+    messages = list(conversation.messages.select_related("sender").order_by("id"))
     context = {
+        "can_send": not fragment and services.can_send(request.user),
         "conversation": conversation,
-        "messages": messages,
+        "thread_messages": messages,
         "other": _other_party(conversation, request.user),
         "last_message_id": messages[-1].id if messages else None,
         "form": form,
         "fragment": fragment,
     }
     template = (
-        "messaging/dm_thread_fragment.html"
-        if fragment
-        else "messaging/conversation_detail.html"
+        "messaging/dm_thread_fragment.html" if fragment else "messaging/conversation_detail.html"
     )
     return render(request, template, context)

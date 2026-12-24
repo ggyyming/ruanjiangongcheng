@@ -1,17 +1,30 @@
 {% extends "base.html" %}
-{% block title %}联系物主 · {{ item.name }}{% endblock %}
+{% block title %}{% if item %}联系物主 · {{ item.name }}{% else %}发个人私信{% endif %}{% endblock %}
 {% block content %}
+{% if item %}
 <a class="back-link" href="{% url 'items:detail' item.id %}">← {{ item.name }}</a>
+{% else %}
+<a class="back-link" href="{% url 'messaging:list' %}">← 我的私信</a>
+{% endif %}
 <header class="page-header">
   <div>
+    {% if item %}
     <p class="eyebrow"><span></span> 联系物主</p>
     <h1>{{ item.name }}</h1>
     <p class="muted">物主 {{ item.owner.username }}</p>
+    {% else %}
+    <h1>发个人私信</h1>
+    <p class="muted">输入对方的登录用户名，消息会发送到你们的个人会话。</p>
+    {% endif %}
   </div>
 </header>
 <section class="card">
   <form method="post">
     {% csrf_token %}
+    {% if not item %}
+      <p>{{ form.username.label_tag }}{{ form.username }}{{ form.username.errors }}</p>
+    {% endif %}
+    {{ form.body.label_tag }}
     {{ form.body }}
     {% for error in form.body.errors %}<p class="error">{{ error }}</p>{% endfor %}
     <p class="hint">消息会经过敏感词检查，授权管理员可查阅聊天记录。</p>

@@ -3,6 +3,7 @@
 - unread/：GET，返回本人收到且未读的消息总数与各会话数量。
   统计对象恒为当前用户（客户端不能指定），只认 recipient=本人、read_at 为空，
   按 conversation_id 分组；总数等于消息数，不是会话数。
+- 两个接口带 ?split=1 时另返回 consultations（物品咨询未读数）。
 - read/：POST，表单 conversation_id、through_id 均为正整数。
   先验证本人参与该会话，且锚点消息确实属于该会话；用一次条件更新
   （本会话、本人收件、尚未读、id ≤ through_id）写入 timezone.now()，
@@ -19,14 +20,19 @@ from django.utils import timezone
 from .models import Conversation, Message
 
 
-def _unread_stats(user):
+def _unread_stats(request):
     rows = (
-        Message.objects.filter(recipient=user, read_at__isnull=True)
-        .values("conversation_id")
+        Message.objects.filter(recipient=request.user, read_at__isnull=True)
+        .values("conversation_id", "conversation__item_id")
         .annotate(count=Count("id"))
     )
     by_conversation = {str(row["conversation_id"]): row["count"] for row in rows}
-    return {"total": sum(by_conversation.values()), "by_conversation": by_conversation}
+    stats = {"total": sum(by_conversation.values()), "by_conversation": by_conversation}
+    if request.GET.get("split") == "1":
+        stats["consultations"] = sum(
+            row["count"] for row in rows if row["conversation__item_id"] is not None
+        )
+    return stats
 
 
 def _positive_int(value):
@@ -41,8 +47,6 @@ def _guard(request):
     """返回 None 表示放行，否则返回错误响应。"""
     if not request.user.is_authenticated:
         return JsonResponse({"error": "未登录"}, status=401)
-    if request.user.is_staff:
-        return JsonResponse({"error": "禁止访问"}, status=403)
     return None
 
 
@@ -52,7 +56,7 @@ def unread(request):
         return error
     if request.method != "GET":
         return JsonResponse({"error": "方法不允许"}, status=405)
-    return JsonResponse(_unread_stats(request.user))
+    return JsonResponse(_unread_stats(request))
 
 
 def read(request):
@@ -79,4 +83,4 @@ def read(request):
         read_at__isnull=True,
         id__lte=through_id,
     ).update(read_at=timezone.now())
-    return JsonResponse(_unread_stats(request.user))
+    return JsonResponse(_unread_stats(request))

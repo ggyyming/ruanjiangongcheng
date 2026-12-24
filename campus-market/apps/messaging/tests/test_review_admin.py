@@ -188,12 +188,18 @@ class ConversationReviewAdminTests(TestCase):
         detail_response = self.client.get(reverse(CHANGE_URL_NAME, args=[self.thread_a.pk]))
         self.assertEqual(detail_response.status_code, 200)
         self.assertEqual(
-            [message.pk for message in detail_response.context["messages"]],
+            [message.pk for message in detail_response.context["thread_messages"]],
             [self.msg_a1.pk, self.msg_a2.pk, history_message.pk],
         )
         self.assertContains(detail_response, self.msg_a1.body)
         self.assertContains(detail_response, self.msg_a2.body)
         self.assertContains(detail_response, history_message.body)
+
+    def test_invalid_date_does_not_return_unfiltered_conversations(self):
+        self.client.force_login(self.reviewer)
+        for date in ("2026-02-30", "无效日期"):
+            response = self.client.get(reverse(CHANGELIST_URL_NAME), {"message_after": date})
+            self.assertContains(response, "请输入有效日期", status_code=400)
 
     def test_message_time_filter_uses_project_timezone(self):
         Message.objects.filter(pk=self.msg_a1.pk).update(
@@ -256,7 +262,7 @@ class ConversationReviewAdminTests(TestCase):
         self.assertContains(response, self.initiator_a.username)
         self.assertContains(response, self.owner.username)
         self.assertEqual(
-            [message.pk for message in response.context["messages"]],
+            [message.pk for message in response.context["thread_messages"]],
             [self.msg_a1.pk, self.msg_a2.pk],
         )
 
