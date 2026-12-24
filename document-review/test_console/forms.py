@@ -5,11 +5,17 @@ from classroom.models import Enrollment, StudyGroup, TeachingClass, User
 from test_console.api import impersonation_targets
 
 
-class CreateStudentForm(forms.Form):
+class CreateAccountForm(forms.Form):
     username = UsernameField(
         label="用户名", max_length=150, validators=User._meta.get_field("username").validators
     )
-    password = forms.CharField(label="密码", widget=forms.PasswordInput, min_length=8)
+    password = forms.CharField(
+        label="初始密码",
+        widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
+        min_length=8,
+        strip=False,
+        help_text="至少 8 个字符",
+    )
 
     def clean_username(self):
         username = self.cleaned_data["username"]
@@ -54,4 +60,5 @@ class ImpersonateForm(forms.Form):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["user"].queryset = impersonation_targets().order_by("username")
+        self.fields["user"].queryset = impersonation_targets().order_by("role", "username")
+        self.fields["user"].label_from_instance = lambda u: f"{u.get_role_display()} · {u.username}"

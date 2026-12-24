@@ -11,6 +11,7 @@ def invitation_code():
 
 class User(AbstractUser):
     class Role(models.TextChoices):
+        ADMIN = "admin", "管理员"
         TEACHER = "teacher", "教师"
         STUDENT = "student", "学生"
 

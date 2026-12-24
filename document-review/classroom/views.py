@@ -5,7 +5,7 @@ from django.db.models import F
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods, require_safe
 
-from test_console.api import audit
+from test_console.api import audit, is_console_admin
 
 from .forms import AssignmentForm, ClassForm, GroupForm, JoinForm
 from .models import Enrollment, StudyGroup, TeachingClass, User, Work
@@ -15,6 +15,10 @@ from .services import assign_member
 @login_required
 @require_safe
 def class_list(request):
+    if request.user.role == User.Role.ADMIN:
+        if is_console_admin(request):
+            return redirect("test_console:index")
+        return render(request, "test_console/unavailable.html")
     if request.user.role == User.Role.TEACHER:
         classes = TeachingClass.objects.filter(teacher=request.user)
     elif request.user.role == User.Role.STUDENT:

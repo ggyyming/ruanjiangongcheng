@@ -6,6 +6,7 @@ from django.test import TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from classroom.models import User
 from classroom.services import assign_member
 from reviews.models import Decision, Issue, ReviewTask
 from reviews.services import review_summary
@@ -23,13 +24,12 @@ class WorkflowTests(TempStorageMixin, TransactionTestCase):
     def setUp(self):
         super().setUp()
         self.env = build_classroom()
+        self.admin = User.objects.create_user("admin", role=User.Role.ADMIN)
         self.client.force_login(self.env.student)
         self.upload = reverse("submissions:upload", args=[self.env.group.pk])
         self.course = reverse("class-detail", args=[self.env.teaching_class.pk])
         self.enterContext(
-            self.settings(
-                TEST_CONSOLE_ENABLED=True, TEST_CONSOLE_ADMIN_IDS=[self.env.other_teacher.pk]
-            )
+            self.settings(TEST_CONSOLE_ENABLED=True, TEST_CONSOLE_ADMIN_IDS=[self.admin.pk])
         )
 
     def submit(self, text="R-01 用户应尽快提交"):
@@ -111,17 +111,17 @@ class WorkflowTests(TempStorageMixin, TransactionTestCase):
         self.assertFalse(self.stored_files())
 
     def test_console_rechecks_identity_and_recovers_real_user(self):
-        self.client.force_login(self.env.other_teacher)
+        self.client.force_login(self.admin)
         self.client.post(reverse("test_console:impersonate"), {"user": self.env.student.pk})
         with self.settings(TEST_CONSOLE_ENABLED=False):
             response = self.client.post(self.upload, {"file": SimpleUploadedFile("doc.txt", b"x")})
             self.assertEqual(response.status_code, 403)
             self.assertNotIn(IMPERSONATE_SESSION_KEY, self.client.session)
-            self.assertEqual(self.client.get("/").wsgi_request.user.pk, self.env.other_teacher.pk)
+            self.assertEqual(self.client.get("/").wsgi_request.user.pk, self.admin.pk)
         self.assertFalse(DocumentVersion.objects.exists())
 
     def test_console_audit_and_locked_groups(self):
-        self.client.force_login(self.env.other_teacher)
+        self.client.force_login(self.admin)
         switch = reverse("test_console:impersonate")
         leave = reverse("test_console:exit")
         self.client.post(switch, {"user": self.env.student.pk})
@@ -137,7 +137,7 @@ class WorkflowTests(TempStorageMixin, TransactionTestCase):
             )
             self.assertContains(response, "锁定")
         actions = AuditLog.objects.filter(
-            real_user=self.env.other_teacher, target_user=self.env.student
+            real_user=self.admin, target_user=self.env.student
         ).values_list("action", flat=True)
         for action in ("impersonate", "upload", "results", "exit", "assign"):
             self.assertIn(action, actions)
@@ -218,7 +218,7 @@ class WorkflowTests(TempStorageMixin, TransactionTestCase):
         self.assertIsNone(issue.resolution)
 
     def test_impersonated_upload_audit_outage(self):
-        self.client.force_login(self.env.other_teacher)
+        self.client.force_login(self.admin)
         self.client.post(reverse("test_console:impersonate"), {"user": self.env.student.pk})
         with patch.object(AuditLog.objects, "create", side_effect=DatabaseError("audit")):
             response = self.client.post(

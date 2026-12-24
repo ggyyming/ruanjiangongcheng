@@ -12,12 +12,43 @@
 {% else %}
 <p>当前管理员：<strong>{{ real_user.username }}</strong></p>
 
-<h2>创建学生</h2>
+<h2>创建师生账号</h2>
 <form method="post" action="{% url 'test_console:create_student' %}">
   {% csrf_token %}
-  {{ create_student_form.as_p }}
+  {{ create_account_form.as_p }}
   <button type="submit">创建学生</button>
+  <button type="submit" formaction="{% url 'test_console:create_teacher' %}">创建教师</button>
 </form>
+
+<h2>师生账号管理</h2>
+<p>停用后该账号将退出登录，保留班级、分组、文档及复核记录。恢复后需重新登录。</p>
+<div class="table-scroll">
+  <table>
+    <thead><tr><th scope="col">用户名</th><th scope="col">角色</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
+    <tbody>
+      {% for account in accounts %}
+      <tr>
+        <th scope="row">{{ account.username }}</th>
+        <td>{{ account.get_role_display }}</td>
+        <td>{{ account.is_active|yesno:"正常,已停用" }}</td>
+        <td>
+          {% if account.is_active %}
+          <form method="post" action="{% url 'test_console:disable' account.pk %}">
+            {% csrf_token %}<button type="submit" aria-label="停用 {{ account.username }}" style="background:#9c2535">停用</button>
+          </form>
+          {% else %}
+          <form method="post" action="{% url 'test_console:enable' account.pk %}">
+            {% csrf_token %}<button type="submit" aria-label="恢复 {{ account.username }}">恢复</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="4">暂无师生账号。</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
 
 <h2>直接入班</h2>
 <form method="post" action="{% url 'test_console:enroll' %}">

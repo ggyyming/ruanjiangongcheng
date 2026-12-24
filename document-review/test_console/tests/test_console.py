@@ -1,4 +1,7 @@
-from django.test import RequestFactory, TestCase
+from io import StringIO
+
+from django.core.management import call_command
+from django.test import Client, RequestFactory, TestCase
 from django.urls import reverse
 
 from classroom.models import Enrollment, StudyGroup, TeachingClass, User, Work
@@ -8,7 +11,7 @@ from test_console.models import AuditLog
 
 class MiddlewareTests(TestCase):
     def test_impersonates_from_session(self):
-        admin = User.objects.create_user("admin", role=User.Role.TEACHER)
+        admin = User.objects.create_user("admin", role=User.Role.ADMIN)
         student = User.objects.create_user("student", role=User.Role.STUDENT)
         request = RequestFactory().get("/")
         request.user = admin
@@ -20,7 +23,7 @@ class MiddlewareTests(TestCase):
         self.assertTrue(request.is_impersonating)
 
     def test_no_impersonation_by_default(self):
-        admin = User.objects.create_user("admin", role=User.Role.TEACHER)
+        admin = User.objects.create_user("admin", role=User.Role.ADMIN)
         request = RequestFactory().get("/")
         request.user = admin
         request.session = {}
@@ -32,7 +35,7 @@ class MiddlewareTests(TestCase):
 
 class ConsoleViewTests(TestCase):
     def setUp(self):
-        self.admin = User.objects.create_user("admin", role=User.Role.TEACHER)
+        self.admin = User.objects.create_user("admin", role=User.Role.ADMIN)
         self.teacher = User.objects.create_user("teacher", role=User.Role.TEACHER)
         self.student = User.objects.create_user("student", role=User.Role.STUDENT)
         self.teaching_class = TeachingClass.objects.create(
@@ -200,3 +203,140 @@ class ConsoleViewTests(TestCase):
                     outcome="denied",
                 ).exists()
             )
+
+    def test_teacher_and_student_allowlisted_by_mistake_cannot_manage(self):
+        for user in (self.teacher, self.student):
+            self.client.force_login(user)
+            with self.settings(TEST_CONSOLE_ENABLED=True, TEST_CONSOLE_ADMIN_IDS=[user.pk]):
+                self.assertNotContains(self.client.get("/"), "测试控制台")
+                self.assertEqual(self.client.get(reverse("test_console:index")).status_code, 403)
+                self.assertEqual(
+                    self.client.post(reverse("test_console:create_student")).status_code, 403
+                )
+                session = self.client.session
+                session[IMPERSONATE_SESSION_KEY] = (
+                    self.student.pk if user == self.teacher else self.teacher.pk
+                )
+                session.save()
+                self.assertEqual(self.client.get("/").status_code, 403)
+                self.assertNotIn(IMPERSONATE_SESSION_KEY, self.client.session)
+                self.assertEqual(self.client.get("/").wsgi_request.user, user)
+
+    def test_admin_home_and_teacher_creation(self):
+        self.client.force_login(self.admin)
+        with self.settings(TEST_CONSOLE_ENABLED=False):
+            self.assertContains(self.client.get("/"), "控制台未启用或当前账号未获授权")
+        with self.console_settings():
+            self.assertRedirects(self.client.get("/"), reverse("test_console:index"))
+            self.assertEqual(self.client.get(reverse("class-create")).status_code, 403)
+            self.assertEqual(self.client.get(reverse("class-join")).status_code, 403)
+            url = reverse("test_console:create_teacher")
+            data = {"username": "new-teacher", "password": "teacher-test-01", "role": "admin"}
+            self.assertRedirects(self.client.post(url, data), reverse("test_console:index"))
+            teacher = User.objects.get(username="new-teacher")
+            self.assertEqual(teacher.role, User.Role.TEACHER)
+            self.assertTrue(teacher.check_password(data["password"]))
+            self.assertFalse(teacher.is_staff or teacher.is_superuser)
+            self.assertContains(self.client.post(url, data), "用户名已存在")
+            self.assertTrue(
+                AuditLog.objects.filter(
+                    real_user=self.admin,
+                    target_user=teacher,
+                    action="create_teacher",
+                    outcome="success",
+                ).exists()
+            )
+
+    def test_disable_restore_and_session_revocation(self):
+        with self.console_settings():
+            self.client.force_login(self.admin)
+            for user in (self.student, self.teacher):
+                other = Client()
+                other.force_login(user)
+                disable = reverse("test_console:disable", args=[user.pk])
+                enable = reverse("test_console:enable", args=[user.pk])
+                self.assertEqual(self.client.get(disable).status_code, 405)
+                self.assertRedirects(self.client.post(disable), reverse("test_console:index"))
+                user.refresh_from_db()
+                self.assertFalse(user.is_active)
+                self.assertFalse(other.get("/").wsgi_request.user.is_authenticated)
+                self.client.post(reverse("test_console:impersonate"), {"user": user.pk})
+                self.assertNotIn(IMPERSONATE_SESSION_KEY, self.client.session)
+                self.assertRedirects(self.client.post(enable), reverse("test_console:index"))
+                user.refresh_from_db()
+                self.assertTrue(user.is_active)
+                self.assertFalse(other.get("/").wsgi_request.user.is_authenticated)
+                for action in ("disable", "enable"):
+                    self.assertTrue(
+                        AuditLog.objects.filter(
+                            action=action, target_user=user, real_user=self.admin, outcome="success"
+                        ).exists()
+                    )
+            self.assertTrue(
+                Enrollment.objects.filter(pk=self.enrollment.pk, student=self.student).exists()
+            )
+            self.assertEqual(self.teaching_class.teacher, self.teacher)
+
+    def test_account_actions_cannot_target_admin_or_run_by_proxy(self):
+        with self.console_settings():
+            self.client.force_login(self.admin)
+            self.assertEqual(
+                self.client.post(reverse("test_console:disable", args=[self.admin.pk])).status_code,
+                404,
+            )
+            self.client.post(reverse("test_console:impersonate"), {"user": self.admin.pk})
+            self.assertNotIn(IMPERSONATE_SESSION_KEY, self.client.session)
+            self.client.post(reverse("test_console:impersonate"), {"user": self.student.pk})
+            self.assertEqual(
+                self.client.post(
+                    reverse("test_console:disable", args=[self.teacher.pk])
+                ).status_code,
+                403,
+            )
+            self.assertEqual(
+                self.client.post(reverse("test_console:create_teacher")).status_code, 403
+            )
+            self.assertFalse(User.objects.filter(is_active=False).exists())
+
+    def test_teacher_keeps_teaching_permissions_without_admin_access(self):
+        with self.settings(
+            TEST_CONSOLE_ENABLED=True, TEST_CONSOLE_ADMIN_IDS=[self.admin.pk, self.teacher.pk]
+        ):
+            self.client.force_login(self.teacher)
+            self.assertContains(
+                self.client.get(reverse("class-detail", args=[self.teaching_class.pk])), "学生名单"
+            )
+            self.assertEqual(
+                self.client.post(
+                    reverse("test_console:disable", args=[self.student.pk])
+                ).status_code,
+                403,
+            )
+            self.client.force_login(self.admin)
+            response = self.client.post(
+                reverse("test_console:impersonate"), {"user": self.teacher.pk}
+            )
+            self.assertRedirects(response, reverse("test_console:index"))
+            self.assertEqual(self.client.get("/").wsgi_request.user, self.teacher)
+
+    def test_seed_demo_does_not_change_existing_accounts(self):
+        with self.settings(DEBUG=True):
+            call_command("seed_demo", stdout=StringIO())
+            admin = User.objects.get(username="demo-admin")
+            self.assertEqual(admin.role, User.Role.ADMIN)
+            self.assertTrue(admin.check_password("Local-review-demo-01"))
+            self.assertFalse(admin.is_staff or admin.is_superuser)
+            with self.settings(TEST_CONSOLE_ENABLED=True, TEST_CONSOLE_ADMIN_IDS=[admin.pk]):
+                page = self.client.post(
+                    reverse("login"),
+                    {"username": admin.username, "password": "Local-review-demo-01"},
+                    follow=True,
+                )
+                self.assertContains(page, "师生账号管理")
+                self.assertContains(page, reverse("test_console:create_teacher"))
+                self.assertNotContains(page, reverse("test_console:disable", args=[admin.pk]))
+            admin.set_password("changed-local-password")
+            admin.save()
+            call_command("seed_demo", stdout=StringIO())
+            admin.refresh_from_db()
+            self.assertTrue(admin.check_password("changed-local-password"))

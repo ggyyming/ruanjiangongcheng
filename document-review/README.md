@@ -25,7 +25,17 @@ uv run --locked python manage.py seed_demo
 uv run --locked python manage.py runserver 127.0.0.1:8001
 ```
 
-打开 [本机页面](http://127.0.0.1:8001/)。虚构教师账号为 `demo-teacher-1` 和 `demo-teacher-2`，虚构学生账号为 `demo-student-1` 和 `demo-student-2`，演示密码均为 `Local-review-demo-01`。
+打开 [本机页面](http://127.0.0.1:8001/)。独立管理员为 `demo-admin`，虚构教师账号为 `demo-teacher-1` 和 `demo-teacher-2`，虚构学生账号为 `demo-student-1` 和 `demo-student-2`，演示密码均为 `Local-review-demo-01`。
+
+要使用管理员功能，请在首次初始化后用下列命令启动服务。若服务器已运行，请先按 `Ctrl+C` 停止。仅限本机演示，演示口令不能用于真实部署。
+
+```powershell
+$env:TEST_CONSOLE_ADMIN_IDS = uv run --locked python manage.py shell -v 0 -c "from classroom.models import User; print(User.objects.get(username='demo-admin', role='admin').pk)"
+$env:TEST_CONSOLE_ENABLED = "1"
+uv run --locked python manage.py runserver 127.0.0.1:8001
+```
+
+使用 `demo-admin` 登录后自动进入[工程测试控制台](http://127.0.0.1:8001/test-console/)，可创建、停用、恢复师生账号，直接入班分组或代操作。两名教师均无管理权限，即使旧配置仍保留教师 ID。管理员本人没有授课、提交和复核权限。停用会注销该账号，恢复后需重新登录，教学数据保留。
 
 先以教师身份建班、创建小组并复制邀请码。切换到学生账号入班，再以教师身份打开班级页面，从学生名单分组。可以用两个浏览器配置文件同时保留教师和学生会话。
 

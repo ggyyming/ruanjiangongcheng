@@ -59,7 +59,7 @@ class TeacherReviewTests(TestCase):
         for role, status in [("student", 403), ("teacher", 404)]:
             self.client.force_login(User.objects.create(username="other-" + role, role=role))
             self.assertEqual(self.client.post(self.url).status_code, status)
-        admin = User.objects.create(username="admin", role="teacher")
+        admin = User.objects.create(username="admin", role=User.Role.ADMIN)
         self.client.force_login(admin)
         with self.settings(TEST_CONSOLE_ENABLED=True, TEST_CONSOLE_ADMIN_IDS=[admin.pk]):
             self.client.post(reverse("test_console:impersonate"), {"user": self.teacher.pk})

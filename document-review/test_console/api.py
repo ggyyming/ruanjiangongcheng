@@ -22,19 +22,24 @@ def is_console_admin(request):
         and request.META.get("REMOTE_ADDR") in {"127.0.0.1", "::1"}
         and user.is_authenticated
         and user.is_active
+        and user.role == User.Role.ADMIN
         and user.pk in settings.TEST_CONSOLE_ADMIN_IDS
     )
 
 
-def impersonation_targets():
+def managed_accounts():
     return User.objects.filter(
-        is_active=True, role__in=[User.Role.STUDENT, User.Role.TEACHER]
-    ).exclude(pk__in=settings.TEST_CONSOLE_ADMIN_IDS)
+        role__in=[User.Role.STUDENT, User.Role.TEACHER], is_staff=False, is_superuser=False
+    )
+
+
+def impersonation_targets():
+    return managed_accounts().filter(is_active=True)
 
 
 def can_submit(user, group) -> bool:
     """只有本组学生可以提交。"""
-    if not getattr(user, "is_authenticated", False):
+    if not getattr(user, "is_authenticated", False) or not user.is_active:
         return False
     if user.role != User.Role.STUDENT:
         return False
@@ -45,7 +50,7 @@ def can_submit(user, group) -> bool:
 
 def can_read(user, work) -> bool:
     """本组学生或负责教师可以读取作品。"""
-    if not getattr(user, "is_authenticated", False):
+    if not getattr(user, "is_authenticated", False) or not user.is_active:
         return False
     if user.role == User.Role.TEACHER:
         return work.group.teaching_class.teacher_id == user.id
@@ -60,7 +65,7 @@ def can_read(user, work) -> bool:
 
 def can_review(user, work) -> bool:
     """只有负责教师可以复核。"""
-    if not getattr(user, "is_authenticated", False):
+    if not getattr(user, "is_authenticated", False) or not user.is_active:
         return False
     if user.role != User.Role.TEACHER:
         return False

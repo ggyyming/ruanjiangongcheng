@@ -55,7 +55,7 @@ class PermissionTests(TestCase):
 
 class AuditTests(TestCase):
     def test_audit_records_real_and_target_user(self):
-        admin = User.objects.create_user("admin", role=User.Role.TEACHER)
+        admin = User.objects.create_user("admin", role=User.Role.ADMIN)
         student = User.objects.create_user("student", role=User.Role.STUDENT)
 
         class Request:
@@ -75,7 +75,7 @@ class AuditTests(TestCase):
         self.assertEqual(log.outcome, "denied")
 
     def test_audit_without_impersonation_has_no_target(self):
-        admin = User.objects.create_user("admin", role=User.Role.TEACHER)
+        admin = User.objects.create_user("admin", role=User.Role.ADMIN)
 
         class Request:
             user = admin
