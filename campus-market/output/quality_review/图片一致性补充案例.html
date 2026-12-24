@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>高质量编码课堂实践：物品编辑中的图片一致性审查</title>
+<style>body{margin:0;background:#fff;color:#111;font:16px/1.9 'Microsoft YaHei','SimSun',serif}
+main{max-width:900px;margin:35px auto;padding:0 28px 45px}h1{font-size:25px;font-weight:600;line-height:1.5;margin:0 0 24px}h2{font-size:19px;font-weight:600;margin:30px 0 12px}h3{font-size:17px;margin:24px 0 10px}p{margin:12px 0}a{color:inherit;text-underline-offset:3px}code,pre{font-family:Consolas,'Microsoft YaHei',monospace}code{overflow-wrap:anywhere}pre{font-size:12.5px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px 0}footer{margin-top:28px;font-size:13px;color:#555}
+@media(max-width:650px){main{padding:0 18px;margin:24px auto}h1{font-size:23px}}
+@media print{@page{size:A4;margin:20mm}main{margin:0;padding:0;max-width:none}body{font-size:11pt}h1{font-size:18pt}h2{font-size:14pt;break-after:avoid}pre{font-size:9pt}}</style>
+</head>
+<body><main>
+<header>
+<p class="meta">高质量编码评价能力课堂实践 · 审查日期：2026-11-25</p>
+<h1>物品编辑中的图片一致性审查</h1>
+<p>选取校园物品流转平台的 <code>apps/catalog/services.py</code> 第 94–122 行 <code>edit_item()</code>，围绕业务规则、权限与副作用、失败处理和可维护性开展一次小范围评审。</p>
+</header>
+<p><strong>核心发现：</strong>代码能完成正常编辑，但把数据库事务与文件操作当成了同一个可回滚过程。异常发生后，可能出现“数据库恢复了，旧图片却丢了”或“数据库没有保存，新图片却留在磁盘”的状态。这段代码适合作为“正常流程正确，失败路径不完整”的反面案例。</p>
+
+<h2>1. 评价依据与审查范围</h2>
+<p>依据附件《第七章-高质量编码.pdf》，下表页码均为 PDF 阅读器中的物理页码。课件与任务截图用作评价材料，未将文档中的示例或课堂要求解释为修改正式系统的授权。</p>
+<p>这段代码主要按课件第 2、8、13–14 页的可靠性要求检查：编辑失败以后，数据库记录和图片文件是否还能保持一致。第 33 页关于注释准确性的要求也适用，因为函数注释没有说清事务提交的边界。</p>
+<p>第 79 页要求明确调用契约，本例需要分清表单、服务和文件存储各自负责什么。失败恢复的判断依据在第 82、85 页；验证方法参照第 88、99、112、115 页，用回滚和保存失败的输入检查原实现与修改示例。</p>
+<p>业务依据为现有代码、<code>apps/catalog/models.py</code>、<code>apps/catalog/forms.py</code>、<code>apps/catalog/views.py</code>，以及需求中的 CP-D-10“修改后重新审核”。文件失败后应保留原有可用数据，是本次明确提出的可靠性验收条件；未冒称该条件已有单独的需求编号。</p>
+<p class="note">范围：只评审物品编辑与图片副作用，不评价整套系统，也不把历史原型作为现行业务代码。正式业务代码没有修改，原有借用模块的未提交改动保留。</p>
+
+<h2>2. 选取的代码段</h2>
+<p>实际文件：<a href="../../apps/catalog/services.py">apps/catalog/services.py</a>。下面为本次读取的完整函数，保留原注释。</p>
+<pre><code>@transaction.atomic
+def edit_item(*, owner, item_id: int, image=None, remove_image: bool = False, **fields) -&gt; Item:
+    &quot;&quot;&quot;仅物主可修改，修改后重新审核（CP-D-10）。
+
+    图片：未传文件且未勾选移除时保留原图；替换或移除均随编辑重新审核。
+    旧文件在数据库变更成功后才清理；同一存储键不被多个物品共享（每次上传独立 uuid）。
+    &quot;&quot;&quot;
+    item = Item.objects.select_for_update().filter(id=item_id).first()
+    if item is None:
+        raise ValidationError(&quot;物品不存在&quot;)
+    if item.owner_id != owner.id:
+        raise PermissionDenied(&quot;只能修改本人发布的物品&quot;)
+    require_manageable_item(item)
+    old_name = item.image.name if item.image else None
+    for key, value in fields.items():
+        setattr(item, key, value)
+    if remove_image:
+        item.image = None
+    elif image is not None:
+        item.image.save(image.name, image, save=False)
+    item.display_status = Item.DisplayStatus.PENDING
+    item.review_reason = &quot;&quot;
+    item.save()
+    if old_name and item.image.name != old_name:
+        try:
+            item.image.storage.delete(old_name)
+        except FileNotFoundError:
+            pass
+    return item</code></pre>
+<p><strong>选取理由：</strong>函数只有约 30 行，命名、缩进和守卫条件较清楚，缺陷却能造成真实的数据可用性问题；适合展示“代码看起来整洁，不等于失败处理正确”。无需刻意寻找魔法数字或深层嵌套来凑问题。</p>
+
+<h2>3. 读懂业务：条件、调用和数据变化</h2>
+<p>当前页面调用链为：<code>item_edit()</code> → <code>ItemForm.is_valid()</code> → <code>edit_item()</code>。表单检查字段、图片和“移除与上传不能同时选择”；服务重新读取物品并检查操作权限和可编辑状态。</p>
+
+<p><strong>读取与授权：</strong>查询物品；不存在时抛出 <code>ValidationError</code>；非物主抛出 <code>PermissionDenied</code>。<code>require_manageable_item()</code> 检查物主认证、进行中流转和已完成交易等限制。</p>
+<p><strong>更新普通字段：</strong>记录旧图路径，再用调用方提供的字段修改物品。当前页面传入的是经过表单处理的字段，不能仅凭 <code>**fields</code> 就认定存在外部任意字段写入漏洞。</p>
+<p><strong>处理图片：</strong>勾选移除时清空引用；上传新图时调用 <code>item.image.save(..., save=False)</code>。这里的 <code>save=False</code> 只是不立即保存模型；文件已经写入存储。</p>
+<p><strong>重新审核：</strong>展示状态改成“待审核”，清空审核结论，调用 <code>item.save()</code> 保存数据库记录。</p>
+<p><strong>删除旧图：</strong>图片路径变化时立即删除旧文件，随后返回；数据库事务在装饰器退出时提交，存在外层事务时还要等待最外层提交。</p>
+
+<p>只改文本时，图片路径不变，旧图保留；替换图片时，新图先写入存储，数据库再改成新路径，随后删除旧图。移除图片则清空数据库引用并删除旧文件。这几种正常操作都会把物品转为待审核。</p>
+<p>真正需要注意的是事务失败以后。数据库可以恢复旧值，已经写入或删除的文件却不会自动恢复，所以不能只检查数据库有没有回滚。</p>
+
+<h2>4. 质量问题与证据</h2>
+<h3>问题一：提交前删除旧图片，回滚后出现悬空引用（高优先级）</h3>
+<p>位置：第 117–121 行。<code>item.save()</code> 返回仅表示数据库语句执行完成，不表示最外层事务已经提交。旧文件却在此时被删除。</p>
+<p><strong>可复现序列：</strong>准备物品及旧图 → 在外层 <code>transaction.atomic()</code> 中调用移除或替换 → 随后抛出异常 → 数据库回滚。实际结果为图片字段恢复旧路径，而旧文件已经不存在，物主再次读取图片会遇到文件缺失。</p>
+<p>本次两项测试分别验证“移除后回滚”和“替换后回滚”，均失败。问题涉及可靠性、数据完整性和副作用边界。</p>
+<p class="note">触发条件说明：当前页面调用处没有发现显式外层事务，配置也没有启用 ATOMIC_REQUESTS。这里验证的是该服务被事务组合调用时的真实行为，不能表述为每次正常 HTTP 编辑都会丢图。本次没有注入数据库提交阶段的真实故障。</p>
+
+<h3>问题二：先写新图片，失败后没有清理无引用文件（中优先级）</h3>
+<p>位置：第 113–116 行。新图片先由存储系统落盘，随后数据库保存。若数据库保存失败，或函数返回后外层事务回滚，数据库不会保留新路径，但新文件仍然存在。</p>
+<p>本次通过两项测试复现：一项用 <code>DatabaseError</code> 测试替身模拟模型保存失败；另一项在外层事务主动触发回滚。两者都留下没有数据库引用的新图。这会消耗存储并增加维护和清理成本。</p>
+<p>旧图丢失与新图遗留来自同一个边界错误，但需要分别断言；保住旧图并不代表已经清理新图。</p>
+
+<h3>问题三：注释容易让维护者误判事务保证（可维护性）</h3>
+<p>第 99 行写着“旧文件在数据库变更成功后才清理”。若将“成功”理解为事务提交成功，这一承诺没有实现。注释应明确最外层提交时机，以及文件存储不受数据库回滚保护的限制，不能依靠含糊措辞替代一致性设计。</p>
+
+<h3>保留的正确做法</h3>
+<p>物主权限检查、认证与流转限制、修改后转待审核、服务端生成独立图片存储键都应保留。非物主用例已验证拒绝操作且没有图片副作用。没有证据把本案例认定为已存在任意用户越权漏洞。</p>
+<p>原实现只忽略 <code>FileNotFoundError</code>，目标文件已经不存在时可以视为达到删除结果；不能因为课件提出避免空 catch，就机械地将这里的 <code>pass</code> 单独认定为缺陷。</p>
+
+<h2>5. 输入、操作序列和断言</h2>
+<p>全部用例使用 Django 临时 SQLite 测试数据库和独立的临时图片目录，不操作本地演示数据库或真实上传目录。使用 <code>TransactionTestCase</code>，使提交与回滚实际发生，避免普通 <code>TestCase</code> 的外层事务掩盖提交回调行为。</p>
+<p>正常替换、移除和只改文本分别对应 T1、T2、T3。检查新图是否存在、旧图是否按操作保留或删除，以及物品是否转为待审核。T4 由非物主尝试移除，要求抛出 PermissionDenied，原路径、状态和文件都不改变。这四项在原实现和 AI 示例中都通过了。</p>
+<p>T5 在移除后让外层事务回滚，T6 在替换后回滚，两项都要求恢复旧路径后还能找到旧文件。原实现丢失旧图，修改示例保住了旧图。</p>
+<p>另外分别模拟数据库保存失败和替换后的外层回滚，对应 T7、T8。除了数据库保留旧路径，还要确认目录中没有留下无引用的新图。这两项在原实现和修改示例中都失败，说明旧图保护和新图清理要分开检查。</p>
+<p><strong>实测结果：</strong>原实现运行 8 项，4 项通过、4 项断言失败；独立 AI 示例运行相同 8 项，6 项通过、2 项断言失败。两次 Django 系统检查均无问题。失败属于本次要揭示的质量缺陷，不能改写成“全部验证通过”。</p>
+<p class="note">测试覆盖边界：未覆盖并发、进程崩溃、远端对象存储及删除权限失败；AI 示例中的删除失败日志分支仅作代码审查，未进行故障注入验证。T6 与 T8 使用相似序列但分别检查旧图保护和新图清理，不能相互替代。</p>
+
+<h2>6. AI 建议、修改示例与评审决定</h2>
+<p>独立示例见 <a href="candidate_edit_item.py">candidate_edit_item.py</a>。它复用正式模型及可编辑条件检查，只在测试进程中替换被测函数，未接入页面或改写正式服务。</p>
+<p><strong>AI 建议：</strong>把删除旧图移入 <code>transaction.on_commit()</code>。最外层事务提交后才执行回调，回滚则不执行；同时修正注释。旧图清理发生存储错误时记录日志，避免在数据库已经提交后让调用者误以为编辑已回滚。</p>
+<pre><code>    if old_name and item.image.name != old_name:
+        storage = item.image.storage
+
+        def delete_old_image():
+            try:
+                storage.delete(old_name)
+            except FileNotFoundError:
+                pass  # 目标已不存在，符合删除后的状态。
+            except OSError:
+                # 数据库已经提交，记录清理失败，不能再把编辑结果当作已回滚。
+                logger.exception(&quot;物品 %s 的旧图片清理失败&quot;, item_id)
+
+        transaction.on_commit(delete_old_image)
+    return item</code></pre>
+<p>把旧图删除延后到 on_commit 的方向可以接受，T5、T6 的结果支持这一点。但 T7、T8 还在失败，不能据此接受“图片一致性已经全部修好”的结论。</p>
+<p>把新图写入也直接放进 on_commit 并不能自动解决问题。数据库提交后再写文件，如果写入失败，就会留下指向不存在文件的记录。给函数加一个 except Exception 然后忽略错误同样不可取，因为调用方可能得到误导性的成功结果。</p>
+<p>当前示例先保留作课堂对照，完整合入暂缓。还需要明确新图的失败补偿和回滚遗留清理方式，再用相应用例验证。</p>
+<p><strong>后续最小改进顺序：</strong>先保住旧图；对函数内部可捕获的保存失败清理本次新建文件并继续抛出原异常；对函数返回后才发生的外层回滚，单靠函数内部 try/except 不足，应根据事务边界决定清理责任，必要时增加有宽限期、核对数据库引用的文件对账。清理时必须避开仍在使用或尚未提交的新文件。进程崩溃等情况仍需单独考虑。</p>
+<p>这些是后续设计建议，未在本次实现或验收。课堂可以据此说明：应当按失败用例评价 AI 修改，不能只凭方案名称或一次正常运行就决定全部接受。</p>
+
+<h2>7. 复现方式与交付内容</h2>
+<p>从 <code>campus-market</code> 目录运行，使用已有虚拟环境，无需安装新依赖：</p>
+<pre><code># 原实现：应看到 8 项测试，4 项失败（命令退出码 1）
+.\.venv\Scripts\python.exe -X utf8 -B manage.py test output.quality_review.test_edit_item -v 1
+
+# AI 修改示例：应看到 8 项测试，2 项失败（命令退出码 1）
+.\.venv\Scripts\python.exe -X utf8 -B output/quality_review/run_candidate.py
+
+# 新增 Python 文件的代码检查及格式检查
+.\.venv\Scripts\ruff.exe check --no-cache output/quality_review
+.\.venv\Scripts\ruff.exe format --check --no-cache output/quality_review</code></pre>
+<p>本目录包含本报告、<a href="test_edit_item.py">8 项可运行检查</a>、<a href="candidate_edit_item.py">AI 修改示例</a>和<a href="run_candidate.py">示例测试入口</a>。新增 Python 文件的 Ruff 检查与格式检查均通过。这里只运行了相关检查，未宣称整套系统回归测试通过。</p>
+
+<h2>8. 课堂讲述参考</h2>
+<p>“我们选取物品编辑函数作为审查对象。它已经检查了物主权限，并且修改后会重新审核，但对数据库和文件两个存储系统的事务边界理解不完整。通过异常输入和操作序列，我们复现了回滚后旧图丢失，以及保存失败后新图遗留的问题。AI 建议用提交回调延后删除旧图；相同测试证明这解决了旧图保护，但没有解决新图清理。因此我们接受这一修改方向，退回‘完全修复’的结论，暂缓正式合入。这个案例说明，高质量编码不仅是代码整洁，还要能解释失败后的数据变化，并用断言验证修改。”</p>
+<footer>来源：用户提供的课件及任务截图；仓库当前物品编辑代码、表单、模型、视图和相关需求。文中“接受／退回／暂缓”是本次 AI 辅助审查结论，不代表用户、教师或真实业务方已经验收。报告中的测试结果来自本次本机运行；未修改正式业务代码。</footer>
+</main></body></html>

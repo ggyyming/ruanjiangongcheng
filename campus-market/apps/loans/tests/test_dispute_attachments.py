@@ -1,16 +1,24 @@
 import os
 import shutil
+import struct
 import tempfile
+import threading
+import zlib
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+from pathlib import Path
 from unittest.mock import patch
 
+from django.contrib.auth import get_user_model
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.db import OperationalError, connection, connections
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from PIL import Image
 
 from apps.loans import services
+from apps.loans.forms import DisputeAttachmentForm
 from apps.loans.models import Dispute, DisputeAttachment, DisputeEvent
 
 from .factories import agree_due_and_start, make_agreement, make_user
@@ -136,6 +144,51 @@ class DisputeAttachmentTests(TestCase):
         self.assertEqual(self.dispute.attachments.count(), 0)
         self.assertEqual(os.listdir(self.media_root), [])
 
+    def test_valid_png_headers_with_undecodable_pixels_are_rejected(self):
+        data = image_bytes()
+        corrupted = bytearray(data[:8])
+        offset = 8
+        while offset < len(data):
+            length = struct.unpack(">I", data[offset : offset + 4])[0]
+            kind = data[offset + 4 : offset + 8]
+            payload = data[offset + 8 : offset + 8 + length]
+            if kind == b"IDAT":
+                payload = b"invalid-zlib-stream"
+            corrupted.extend(struct.pack(">I", len(payload)) + kind + payload)
+            corrupted.extend(struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF))
+            offset += 12 + length
+        # 文件结构校验成功，但像素解码失败，单靠 ImageField.verify 无法识别。
+        with Image.open(BytesIO(corrupted)) as image:
+            image.verify()
+        with Image.open(BytesIO(corrupted)) as image, self.assertRaises(OSError):
+            image.load()
+
+        response = self.upload(
+            self.owner, upload=SimpleUploadedFile("corrupt.png", bytes(corrupted))
+        )
+        self.assertContains(self.client.get(response.url), "图片数据损坏")
+        self.assertEqual(self.dispute.attachments.count(), 0)
+        self.assertEqual(os.listdir(self.media_root), [])
+
+    def test_failed_audit_rolls_back_record_and_removes_file(self):
+        form = DisputeAttachmentForm(files={"file": image_upload()})
+        self.assertTrue(form.is_valid(), form.errors)
+        with patch.object(services, "_log", side_effect=RuntimeError("audit failed")):
+            with self.assertRaisesMessage(RuntimeError, "audit failed"):
+                services.add_dispute_attachment(self.dispute, self.owner, form.cleaned_data["file"])
+        self.assertFalse(self.dispute.attachments.exists())
+        self.assertFalse(any(path.is_file() for path in Path(self.media_root).rglob("*")))
+
+    def test_sqlite_busy_returns_upload_error(self):
+        if connection.vendor != "sqlite":
+            self.skipTest("SQLite database lock handling")
+        with patch.object(Dispute.objects, "filter") as objects:
+            objects.return_value.update.side_effect = OperationalError("database is locked")
+            response = self.upload(self.owner)
+        self.assertContains(self.client.get(response.url), "请稍后重新上传")
+        self.assertFalse(self.dispute.attachments.exists())
+        self.assertEqual(os.listdir(self.media_root), [])
+
     def test_oversized_file_is_rejected(self):
         self.assertEqual(DisputeAttachment.MAX_BYTES, 5 * 1024 * 1024)
         with patch.object(DisputeAttachment, "MAX_BYTES", 10):
@@ -207,3 +260,40 @@ class DisputeAttachmentTests(TestCase):
         from config.data_admin import data_site
 
         self.assertNotIn(DisputeAttachment, data_site._registry)
+
+
+class ConcurrentDisputeAttachmentTests(TransactionTestCase):
+    def test_concurrent_uploads_preserve_five_file_limit(self):
+        if connection.vendor != "sqlite":
+            self.skipTest("SQLite concurrent upload regression")
+        users = get_user_model()
+        owner = users.objects.create_user(username="owner")
+        borrower = users.objects.create_user(username="borrower")
+        agreement = agree_due_and_start(make_agreement(owner, borrower))
+        dispute = services.open_dispute(agreement, borrower, Dispute.Kind.DAMAGE, "镜头有划痕")
+        start = threading.Barrier(2)
+
+        def upload_as(actor):
+            try:
+                form = DisputeAttachmentForm(files={"file": image_upload()})
+                self.assertTrue(form.is_valid(), form.errors)
+                start.wait(timeout=10)
+                try:
+                    services.add_dispute_attachment(dispute, actor, form.cleaned_data["file"])
+                except services.LoanError as exc:
+                    return str(exc)
+                return "saved"
+            finally:
+                connections.close_all()
+
+        with tempfile.TemporaryDirectory() as media, self.settings(MEDIA_ROOT=media):
+            for _ in range(4):
+                form = DisputeAttachmentForm(files={"file": image_upload()})
+                self.assertTrue(form.is_valid(), form.errors)
+                services.add_dispute_attachment(dispute, owner, form.cleaned_data["file"])
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                results = list(executor.map(upload_as, (owner, borrower)))
+            self.assertEqual(results.count("saved"), 1, results)
+            self.assertEqual(dispute.attachments.count(), 5)
+            self.assertEqual(sum(path.is_file() for path in Path(media).rglob("*")), 5)
+            self.assertEqual(dispute.events.filter(action="attachment_added").count(), 5)

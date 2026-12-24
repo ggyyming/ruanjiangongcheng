@@ -1,0 +1,43 @@
+{% extends "admin/base_site.html" %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'market_data:index' %}">首页</a>
+  &rsaquo; <a href="{% url 'market_data:messaging_conversation_changelist' %}">私信会话</a>
+  &rsaquo; {{ title }}
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <h1>{{ title }}</h1>
+  <table>
+    <tbody>
+      <tr><th>物品</th><td>{{ conversation.item }}</td></tr>
+      <tr><th>物主</th><td>{{ conversation.owner }}</td></tr>
+      <tr><th>咨询人</th><td>{{ conversation.initiator }}</td></tr>
+      <tr><th>创建时间</th><td>{{ conversation.created_at|date:"Y-m-d H:i:s" }}</td></tr>
+    </tbody>
+  </table>
+  <h2>消息记录</h2>
+  <table>
+    <thead>
+      <tr><th>ID</th><th>发送方</th><th>接收方</th><th>时间</th><th>正文</th></tr>
+    </thead>
+    <tbody>
+      {% for message in messages %}
+        <tr>
+          <td>{{ message.id }}</td>
+          <td>{{ message.sender }}</td>
+          <td>{{ message.recipient }}</td>
+          <td>{{ message.created_at|date:"Y-m-d H:i:s" }}</td>
+          <td>{{ message.body }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5">暂无消息</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p><a href="{% url 'market_data:messaging_conversation_changelist' %}">返回私信会话列表</a></p>
+</div>
+{% endblock %}

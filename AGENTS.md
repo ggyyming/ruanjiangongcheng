@@ -2,6 +2,11 @@
 
 This repository uses Codex as a coding agent. Follow these instructions when reading, editing, testing, or reviewing code in this project.
 
+## Project Files Only
+
+* Keep files related to either project in this software engineering workspace. Individual course reports, tests, and supporting materials about these projects belong here.
+* Store unrelated personal documents outside the repository. Check project relevance before adding files to a commit or delivery archive. If relevance is unclear, ask before moving or removing existing files.
+
 ## Core Working Style
 
 Prefer careful, minimal, verifiable changes over fast but speculative implementation.

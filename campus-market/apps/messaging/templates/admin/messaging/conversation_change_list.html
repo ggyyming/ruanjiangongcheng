@@ -1,0 +1,14 @@
+{% extends "admin/change_list.html" %}
+
+{% block filters %}
+  <nav id="changelist-filter" aria-labelledby="changelist-filter-header">
+    <h2 id="changelist-filter-header">筛选</h2>
+    <form method="get" id="conversation-filter-form">
+      {{ filter_form.as_p }}
+      <p>
+        <button type="submit">筛选</button>
+        <a href="{% url 'market_data:messaging_conversation_changelist' %}">清除</a>
+      </p>
+    </form>
+  </nav>
+{% endblock %}
