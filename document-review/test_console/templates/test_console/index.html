@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>工程测试控制台</h1>
+
+{% if is_impersonating %}
+<p>正在以 <strong>{{ current_user.username }}（{{ current_user.get_role_display }}）</strong> 身份操作。</p>
+<form method="post" action="{% url 'test_console:exit' %}">
+  {% csrf_token %}
+  <button type="submit">退出代操作</button>
+</form>
+<p>代操作中不能使用控制台配置。</p>
+{% else %}
+<p>当前管理员：<strong>{{ real_user.username }}</strong></p>
+
+<h2>创建学生</h2>
+<form method="post" action="{% url 'test_console:create_student' %}">
+  {% csrf_token %}
+  {{ create_student_form.as_p }}
+  <button type="submit">创建学生</button>
+</form>
+
+<h2>直接入班</h2>
+<form method="post" action="{% url 'test_console:enroll' %}">
+  {% csrf_token %}
+  {{ enroll_form.as_p }}
+  <button type="submit">入班</button>
+</form>
+
+<h2>直接分组</h2>
+<form method="post" action="{% url 'test_console:assign' %}">
+  {% csrf_token %}
+  {{ assign_form.as_p }}
+  <button type="submit">分组</button>
+</form>
+
+<h2>切换身份（代操作）</h2>
+<form method="post" action="{% url 'test_console:impersonate' %}">
+  {% csrf_token %}
+  {{ impersonate_form.as_p }}
+  <button type="submit">切换</button>
+</form>
+{% endif %}
+{% endblock %}

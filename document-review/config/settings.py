@@ -14,6 +14,14 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "classroom",
+    "submissions",
+    "reviews",
+    "test_console",
+    "ai_review",
+]
+TEST_CONSOLE_ENABLED = os.getenv("TEST_CONSOLE_ENABLED") == "1"
+TEST_CONSOLE_ADMIN_IDS = [
+    int(value) for value in os.getenv("TEST_CONSOLE_ADMIN_IDS", "").split(",") if value.strip()
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -21,6 +29,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "test_console.middleware.ImpersonationMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 TEMPLATES = [
@@ -28,7 +37,12 @@ TEMPLATES = [
         "BACKEND": "django.template.backends.django.DjangoTemplates",
         "DIRS": [BASE_DIR / "templates"],
         "APP_DIRS": True,
-        "OPTIONS": {"context_processors": ["django.contrib.auth.context_processors.auth"]},
+        "OPTIONS": {
+            "context_processors": [
+                "django.contrib.auth.context_processors.auth",
+                "test_console.context_processors.console",
+            ]
+        },
     },
 ]
 DATABASES = {

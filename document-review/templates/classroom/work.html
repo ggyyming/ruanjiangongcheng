@@ -3,4 +3,13 @@
 <h1>{{ work.title }}</h1>
 <p><a href="{% url 'class-detail' work.group.teaching_class_id %}">{{ work.group.teaching_class }}</a></p>
 <p>提交小组：{{ work.group.name }}</p>
+<p><a href="{% url 'submissions:history' work.pk %}">版本历史与原件下载</a>
+{% if user.role == "student" %} · <a href="{% url 'submissions:upload' work.group_id %}">提交修订版</a>{% endif %}</p>
+{% if latest %}
+<p>最新版 v{{ latest.number }} · <a href="{% url 'submissions:detail' latest.pk %}">阅读原文</a>
+ · <a href="{% url 'reviews:detail' latest.pk %}">审查结果与复核</a></p>
+{% if user.role == "teacher" and not is_impersonating %}
+<p><a href="{% url 'ai_review:work' work.pk %}">DeepSeek 辅助审查</a>（需单独确认发送和费用）</p>
+{% endif %}
+{% endif %}
 {% endblock %}

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}版本历史 · {{ work.title }}{% endblock %}
+{% block content %}
+<h1>{{ work.title }} · 版本历史</h1>
+<p><a href="{% url 'class-detail' work.group.teaching_class_id %}">{{ work.group.teaching_class }}</a> · {{ work.group.name }} · 成员已锁定</p>
+{% if can_upload %}
+<p><a href="{% url 'submissions:upload' work.group_id %}">提交新版本</a></p>
+{% endif %}
+<div class="table-scroll">
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">版本</th>
+                <th scope="col">原件</th>
+                <th scope="col">格式</th>
+                <th scope="col">提交</th>
+                <th scope="col">审查状态</th>
+                <th scope="col">操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+            <tr>
+                <th scope="row">第 {{ row.version.number }} 版</th>
+                <td>{{ row.version.original_name }}</td>
+                <td>{{ row.version.get_file_format_display }}</td>
+                <td>{{ row.version.submitted_by.username }} · {{ row.version.submitted_at|date:"Y-m-d H:i" }}</td>
+                <td>{{ row.review.label }}</td>
+                <td>
+                    <a href="{% url 'submissions:detail' row.version.pk %}">阅读原文</a> ·
+                    <a href="{% url 'submissions:download' row.version.pk %}">下载原件</a> ·
+                    <a href="{% url 'reviews:detail' row.version.pk %}">审查结果</a>
+                </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6">本组尚未提交版本。</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

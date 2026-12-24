@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}提交作品 · 需求文档智能审查{% endblock %}
+{% block content %}
+<h1>{% if work %}提交新版本{% else %}提交作品{% endif %}</h1>
+<p>{{ group.teaching_class }} · {{ group.name }}</p>
+{% if work %}
+<p>本组已提交《{{ work.title }}》，成员名单已锁定。继续提交会新建版本，旧版和已有审查结果仍保留。</p>
+<p><a href="{% url 'submissions:history' work.pk %}">查看版本历史</a></p>
+{% else %}
+<p>首次有效提交将同时创建作品和第一版，并锁定本组成员名单。</p>
+{% endif %}
+{% if error %}<p class="errorlist" role="alert">{{ error }}</p>{% endif %}
+<form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <p>
+        <label for="id_file">选择一份文件</label><br>
+        <input id="id_file" name="file" type="file" accept=".md,.txt,.docx,.pdf" required>
+    </p>
+    <button type="submit">{% if work %}提交新版本{% else %}提交作品{% endif %}</button>
+</form>
+<p>支持 .md、.txt、.docx、.pdf，每次一份，单份不超过 20 MiB（20,971,520 字节）。文件仅在本机解析和保存。文本支持 UTF-8（可带 BOM）或 GB18030；PDF 至少需要一页可提取文字，纯扫描件不接收。</p>
+{% endblock %}

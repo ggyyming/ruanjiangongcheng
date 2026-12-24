@@ -1,10 +1,13 @@
 # 需求文档智能审查系统
 
-当前阶段为 S1 教学班与分组。可登录、创建教学班和小组、凭邀请码入班、分组及查看班级总览。上传、版本和审查从下一阶段接入。
+本机课程演示版已接通教学班、分组、四种文件提交、版本历史、本地规则审查和教师复核。工程测试控制台与 DeepSeek 辅助审查默认关闭。
 
 | 要查什么 | 入口 |
 | --- | --- |
-| 首版范围、待确认问题和阶段验收 | [01 启动评审](工程设计/01_启动评审.md) |
+| 整合后的入口、权限与复验步骤 | [07 整合与验收](工程设计/07_整合与验收.md) · [文件与版本](submissions/README.md) · [DeepSeek](ai_review/README.md) |
+| 当前首版范围、验收与三人分工 | [04 首版需求与协作约定](工程设计/04_首版需求与协作约定.md) |
+| 三人各自交给 Codex 开发 | [05 统一接口与并行交付](工程设计/05_统一接口与并行交付.md) · [06 分配与开工提示词](工程设计/06_分配与开工提示词.md) |
+| 启动时的范围、问题和阶段划分 | [01 启动评审](工程设计/01_启动评审.md) |
 | 架构、环境、数据与接口边界 | [02 架构与环境约束讨论稿](工程设计/02_架构与环境约束讨论稿.md) |
 | S1 数据约束和验收 | [03 S1 实现与验收](工程设计/03_S1实现与验收.md) |
 | 既有需求、模型、状态、验证证据 | [报告材料](docs/README_报告材料.md) · [需求规格说明书](docs/需求规格说明书.md) · [需求追踪矩阵](docs/附件/需求追踪矩阵.md) |
@@ -26,11 +29,14 @@ uv run --locked python manage.py runserver 127.0.0.1:8001
 
 先以教师身份建班、创建小组并复制邀请码。切换到学生账号入班，再以教师身份打开班级页面，从学生名单分组。可以用两个浏览器配置文件同时保留教师和学生会话。
 
+学生从班级页提交[虚构样例](submissions/samples/)，教师从班级总览查看结果、逐条复核。学生提交修订版后，教师从版本历史打开旧版，核对新版再确认解决。原件保存在本机私有目录 `var/submissions/`。请勿把原件、数据库或密钥加入交付包。
+
 ```powershell
 uv run --locked python manage.py check
 uv run --locked python manage.py makemigrations --check --dry-run
 uv run --locked python manage.py test
-uv run --locked ruff check config classroom manage.py
+uv run --locked python manage.py test parallel_checks.contracts
+uv run --locked ruff check config classroom submissions reviews test_console ai_review parallel_checks manage.py
 ```
 
 ## 历史原型

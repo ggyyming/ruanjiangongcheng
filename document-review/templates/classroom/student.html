@@ -3,6 +3,7 @@
 <h1>{{ enrollment.teaching_class }}</h1>
 {% if enrollment.group %}
 <p>我的小组：{{ enrollment.group }}</p>
+<p><a href="{% url 'submissions:upload' enrollment.group.pk %}">{% if enrollment.group.work %}提交修订版{% else %}首次提交文档{% endif %}</a></p>
 {% if enrollment.group.work %}
 <p><a href="{% url 'work-detail' enrollment.group.work.pk %}">{{ enrollment.group.work.title }}</a></p>
 {% else %}

@@ -5,8 +5,11 @@ from django.db.models import F
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods, require_safe
 
+from test_console.api import audit
+
 from .forms import AssignmentForm, ClassForm, GroupForm, JoinForm
 from .models import Enrollment, StudyGroup, TeachingClass, User, Work
+from .services import assign_member
 
 
 @login_required
@@ -33,6 +36,13 @@ def create_class(request):
                 teaching_class = form.save(commit=False)
                 teaching_class.teacher = request.user
                 teaching_class.save()
+                audit(
+                    request,
+                    action="create_class",
+                    object_type="class",
+                    object_id=teaching_class.pk,
+                    outcome="success",
+                )
         except IntegrityError:
             if not TeachingClass.objects.filter(**form.cleaned_data).exists():
                 raise
@@ -55,7 +65,17 @@ def join_class(request):
         if teaching_class is None:
             form.add_error("code", "邀请码无效。")
         else:
-            Enrollment.objects.get_or_create(teaching_class=teaching_class, student=request.user)
+            with transaction.atomic():
+                Enrollment.objects.get_or_create(
+                    teaching_class=teaching_class, student=request.user
+                )
+                audit(
+                    request,
+                    action="join",
+                    object_type="class",
+                    object_id=teaching_class.pk,
+                    outcome="success",
+                )
             return redirect("class-detail", class_id=teaching_class.pk)
     return render(request, "classroom/form.html", {"title": "加入教学班", "form": form})
 
@@ -75,7 +95,7 @@ def class_detail(request, class_id):
         enrollments = teaching_class.enrollment_set.select_related("student", "group")
         context = {
             "teaching_class": teaching_class,
-            "groups": groups,
+            "group_views": [group_view(group) for group in groups],
             "enrollments": enrollments.order_by("student__username"),
         }
         return render(request, "classroom/teacher.html", context)
@@ -98,9 +118,17 @@ def create_group(request, class_id):
     teaching_class = teacher_class(request.user, class_id)
     form = GroupForm(request.POST if request.method == "POST" else None)
     if request.method == "POST" and form.is_valid():
-        _, created = StudyGroup.objects.get_or_create(
-            teaching_class=teaching_class, name=form.cleaned_data["name"]
-        )
+        with transaction.atomic():
+            group, created = StudyGroup.objects.get_or_create(
+                teaching_class=teaching_class, name=form.cleaned_data["name"]
+            )
+            audit(
+                request,
+                action="create_group",
+                object_type="group",
+                object_id=group.pk,
+                outcome="success" if created else "invalid",
+            )
         if created:
             return redirect("class-detail", class_id=class_id)
         form.add_error("name", "本班已有同名小组。")
@@ -112,8 +140,6 @@ def create_group(request, class_id):
 def assign_group(request, class_id, enrollment_id):
     teaching_class = teacher_class(request.user, class_id)
     groups = teaching_class.studygroup_set.order_by("name")
-    # SQLite takes the write lock before reading the membership and work records.
-    # S2 creates the first work and its version in the same transaction.
     with transaction.atomic():
         enrollment = get_object_or_404(
             teaching_class.enrollment_set.select_related("student", "group"), pk=enrollment_id
@@ -127,13 +153,18 @@ def assign_group(request, class_id, enrollment_id):
         )
         if request.method == "POST" and form.is_valid():
             group = form.cleaned_data["group"]
-            if group.pk == enrollment.group_id:
-                return redirect("class-detail", class_id=class_id)
-            if Work.objects.filter(group_id__in=[enrollment.group_id, group.pk]).exists():
-                form.add_error("group", "已提交作品的小组成员名单已锁定。")
+            error = assign_member(enrollment, group)
+            audit(
+                request,
+                action="assign",
+                target_user=enrollment.student,
+                object_type="group",
+                object_id=group.pk,
+                outcome="invalid" if error else "success",
+            )
+            if error:
+                form.add_error("group", error)
             else:
-                enrollment.group = group
-                enrollment.save(update_fields=["group"])
                 return redirect("class-detail", class_id=class_id)
     return render(
         request, "classroom/form.html", {"title": f"为 {enrollment.student} 分组", "form": form}
@@ -154,4 +185,27 @@ def work_detail(request, work_id):
     else:
         raise PermissionDenied
     work = get_object_or_404(works, pk=work_id)
-    return render(request, "classroom/work.html", {"work": work})
+    latest = work.versions.only("id", "number").order_by("-number").first()
+    return render(request, "classroom/work.html", {"work": work, "latest": latest})
+
+
+def group_view(group):
+    """构建班级总览中每个小组的展示数据（最新版本与审查摘要）。
+
+    ``submissions`` 与 ``reviews`` 由 A、B 提供，本函数仅在负责教师访问
+    已提交组时调用；未提交组不查询版本或摘要。
+    """
+    view = {"group": group, "latest": None, "summary": None}
+    work = getattr(group, "work", None)
+    if work is not None:
+        from reviews import services as review_services
+        from submissions.models import DocumentVersion
+
+        view["latest"] = (
+            DocumentVersion.objects.filter(work_id=work.id)
+            .only("id", "number")
+            .order_by("-number")
+            .first()
+        )
+        view["summary"] = review_services.review_summary(work_id=work.id)
+    return view

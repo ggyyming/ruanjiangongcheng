@@ -28,6 +28,16 @@
             <a href="{% url 'class-list' %}">需求文档智能审查</a>
             {% if user.is_authenticated %}
             <span>{{ user.username }} {{ user.get_role_display }}</span>
+            {% if is_impersonating %}
+            <span>（代操作，真实身份 {{ real_user.username }}）</span>
+            <form method="post" action="{% url 'test_console:exit' %}">
+                {% csrf_token %}
+                <button type="submit">退出代操作</button>
+            </form>
+            {% endif %}
+            {% if is_console_admin %}
+            <a href="{% url 'test_console:index' %}">测试控制台</a>
+            {% endif %}
             <form method="post" action="{% url 'logout' %}">
                 {% csrf_token %}
                 <button type="submit">退出登录</button>
