@@ -6,6 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}校园物品流转平台{% endblock %} | 校园流转</title>
   <link rel="stylesheet" href="{% static 'market/site.css' %}">
+  {% if user.is_authenticated and not user.is_staff %}
+    <link rel="stylesheet" href="{% static 'messaging/inbox.css' %}">
+  {% endif %}
   {% block extra_head %}{% endblock %}
 </head>
 <body>
@@ -35,6 +38,13 @@
       </nav>
       <div class="header-tools">
         {% if user.is_authenticated %}
+          {% if not user.is_staff %}
+            {% url 'messaging:list' as dm_list_url %}
+            <a class="header-inbox dm-link" id="dm-link" href="{{ dm_list_url|default:'#' }}" aria-label="私信" title="私信"{% if namespace == 'messaging' %} aria-current="page"{% endif %}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v12H8l-4 4V5Zm3 3h10v2H7V8Zm0 4h7v2H7v-2Z"/></svg>
+              <span class="dm-badge" id="dm-badge" hidden></span>
+            </a>
+          {% endif %}
           <a class="header-inbox" href="{% url 'loans:notifications' %}" aria-label="站内通知" title="站内通知"{% if route == 'loans:notifications' %} aria-current="page"{% endif %}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14l2 10v4H3v-4l2-10Zm-2 10h6l1.5 2h3l1.5-2h6"/></svg>
           </a>
@@ -69,5 +79,11 @@
       <a href="{% url 'items:list' %}">返回物品市场 <span aria-hidden="true">↗</span></a>
     </div>
   </footer>
+  {% if user.is_authenticated and not user.is_staff %}
+    {% url 'messaging:list' as dm_list_url %}
+    <form id="dm-csrf" hidden>{% csrf_token %}</form>
+    <script id="dm-config" data-unread-url="{% url 'messaging:unread' %}" data-read-url="{% url 'messaging:read' %}" data-list-url="{{ dm_list_url }}"></script>
+    <script defer src="{% static 'messaging/inbox.js' %}"></script>
+  {% endif %}
 </body>
 </html>
