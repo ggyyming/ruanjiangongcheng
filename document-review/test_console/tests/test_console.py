@@ -1,0 +1,141 @@
+from django.test import RequestFactory, TestCase
+from django.urls import reverse
+
+from classroom.models import Enrollment, StudyGroup, TeachingClass, User, Work
+from test_console.middleware import IMPERSONATE_SESSION_KEY, ImpersonationMiddleware
+from test_console.models import AuditLog
+
+
+class MiddlewareTests(TestCase):
+    def test_impersonates_from_session(self):
+        admin = User.objects.create_user("admin", role=User.Role.TEACHER)
+        student = User.objects.create_user("student", role=User.Role.STUDENT)
+        request = RequestFactory().get("/")
+        request.user = admin
+        request.session = {IMPERSONATE_SESSION_KEY: student.pk}
+        ImpersonationMiddleware(lambda r: None)(request)
+        self.assertEqual(request.real_user, admin)
+        self.assertEqual(request.user, student)
+        self.assertTrue(request.is_impersonating)
+
+    def test_no_impersonation_by_default(self):
+        admin = User.objects.create_user("admin", role=User.Role.TEACHER)
+        request = RequestFactory().get("/")
+        request.user = admin
+        request.session = {}
+        ImpersonationMiddleware(lambda r: None)(request)
+        self.assertEqual(request.real_user, admin)
+        self.assertEqual(request.user, admin)
+        self.assertFalse(request.is_impersonating)
+
+
+class ConsoleViewTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user("admin", role=User.Role.TEACHER)
+        self.teacher = User.objects.create_user("teacher", role=User.Role.TEACHER)
+        self.student = User.objects.create_user("student", role=User.Role.STUDENT)
+        self.teaching_class = TeachingClass.objects.create(
+            course="软件工程", term="2026 秋", name="一班", teacher=self.teacher
+        )
+        self.group = StudyGroup.objects.create(teaching_class=self.teaching_class, name="一组")
+        self.enrollment = Enrollment.objects.create(
+            teaching_class=self.teaching_class, student=self.student
+        )
+
+    def console_settings(self):
+        return self.settings(TEST_CONSOLE_ENABLED=True, TEST_CONSOLE_ADMIN_IDS=[self.admin.pk])
+
+    def test_index_rejected_when_disabled(self):
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(reverse("test_console:index")).status_code, 403)
+
+    def test_index_rejected_for_non_admin(self):
+        with self.console_settings():
+            self.client.force_login(self.teacher)
+            self.assertEqual(self.client.get(reverse("test_console:index")).status_code, 403)
+
+    def test_index_for_admin(self):
+        with self.console_settings():
+            self.client.force_login(self.admin)
+            response = self.client.get(reverse("test_console:index"))
+            self.assertEqual(response.status_code, 200)
+            self.assertContains(response, "工程测试控制台")
+
+    def test_create_student(self):
+        with self.console_settings():
+            self.client.force_login(self.admin)
+            response = self.client.post(
+                reverse("test_console:create_student"),
+                {"username": "new-student", "password": "secret-pass-1"},
+            )
+            self.assertRedirects(response, reverse("test_console:index"))
+            created = User.objects.get(username="new-student")
+            self.assertEqual(created.role, User.Role.STUDENT)
+            self.assertTrue(
+                AuditLog.objects.filter(object_type="user", object_id=created.pk).exists()
+            )
+
+    def test_direct_enroll_is_idempotent(self):
+        with self.console_settings():
+            self.client.force_login(self.admin)
+            url = reverse("test_console:enroll")
+            data = {"student": self.student.pk, "teaching_class": self.teaching_class.pk}
+            self.assertRedirects(self.client.post(url, data), reverse("test_console:index"))
+            self.assertRedirects(self.client.post(url, data), reverse("test_console:index"))
+            self.assertEqual(
+                Enrollment.objects.filter(
+                    teaching_class=self.teaching_class, student=self.student
+                ).count(),
+                1,
+            )
+
+    def test_direct_assign_rejects_locked_group(self):
+        Work.objects.create(group=self.group, title="需求规格")
+        with self.console_settings():
+            self.client.force_login(self.admin)
+            response = self.client.post(
+                reverse("test_console:assign"),
+                {"enrollment": self.enrollment.pk, "group": self.group.pk},
+            )
+            self.assertContains(response, "成员名单已锁定")
+            self.enrollment.refresh_from_db()
+            self.assertIsNone(self.enrollment.group_id)
+
+    def test_direct_assign_rejects_cross_class(self):
+        other_class = TeachingClass.objects.create(
+            course="软件工程", term="2026 秋", name="二班", teacher=self.teacher
+        )
+        other_group = StudyGroup.objects.create(teaching_class=other_class, name="别班组")
+        with self.console_settings():
+            self.client.force_login(self.admin)
+            response = self.client.post(
+                reverse("test_console:assign"),
+                {"enrollment": self.enrollment.pk, "group": other_group.pk},
+            )
+            self.assertContains(response, "不能跨班分组")
+            self.enrollment.refresh_from_db()
+            self.assertIsNone(self.enrollment.group_id)
+
+    def test_impersonate_then_exit(self):
+        with self.console_settings():
+            self.client.force_login(self.admin)
+            response = self.client.post(
+                reverse("test_console:impersonate"), {"user": self.student.pk}
+            )
+            self.assertRedirects(response, reverse("test_console:index"))
+            self.assertEqual(self.client.session[IMPERSONATE_SESSION_KEY], self.student.pk)
+
+            index = self.client.get(reverse("test_console:index"))
+            self.assertContains(index, "退出代操作")
+
+            # 代操作中不能使用控制台配置
+            response = self.client.post(
+                reverse("test_console:create_student"),
+                {"username": "blocked", "password": "secret-pass-1"},
+            )
+            self.assertEqual(response.status_code, 403)
+
+            self.assertRedirects(
+                self.client.post(reverse("test_console:exit")), reverse("test_console:index")
+            )
+            self.assertNotIn(IMPERSONATE_SESSION_KEY, self.client.session)

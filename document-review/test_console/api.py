@@ -1,0 +1,61 @@
+"""统一身份、归属与审计接口（任务 C 提供给 A、B）。
+
+``can_submit`` / ``can_read`` / ``can_review`` 是真实权限判断，不依赖测试替身；
+``audit`` 持久化一次业务动作的结果，供 A、B 在读写入口记录。
+"""
+
+from classroom.models import Enrollment, User
+from test_console.models import AuditLog
+
+
+def can_submit(user, group) -> bool:
+    """只有本组学生可以提交。"""
+    if not getattr(user, "is_authenticated", False):
+        return False
+    if user.role != User.Role.STUDENT:
+        return False
+    return Enrollment.objects.filter(
+        student=user, group=group, teaching_class=group.teaching_class
+    ).exists()
+
+
+def can_read(user, work) -> bool:
+    """本组学生或负责教师可以读取作品。"""
+    if not getattr(user, "is_authenticated", False):
+        return False
+    if user.role == User.Role.TEACHER:
+        return work.group.teaching_class.teacher_id == user.id
+    if user.role == User.Role.STUDENT:
+        return Enrollment.objects.filter(
+            student=user,
+            group=work.group,
+            teaching_class=work.group.teaching_class,
+        ).exists()
+    return False
+
+
+def can_review(user, work) -> bool:
+    """只有负责教师可以复核。"""
+    if not getattr(user, "is_authenticated", False):
+        return False
+    if user.role != User.Role.TEACHER:
+        return False
+    return work.group.teaching_class.teacher_id == user.id
+
+
+def audit(request, *, action, object_type, object_id, outcome) -> None:
+    """记录一次业务动作的结果。
+
+    ``request.real_user`` 为真实操作者；代操作时 ``request.user`` 为业务身份、
+    ``request.is_impersonating`` 为真，此时同时记录目标身份。
+    """
+    real_user = getattr(request, "real_user", request.user)
+    target_user = request.user if getattr(request, "is_impersonating", False) else None
+    AuditLog.objects.create(
+        real_user=real_user,
+        target_user=target_user,
+        action=action,
+        object_type=object_type,
+        object_id=object_id,
+        outcome=outcome,
+    )
