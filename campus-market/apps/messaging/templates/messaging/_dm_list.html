@@ -1,0 +1,17 @@
+<div id="dm-list">
+  {% for entry in entries %}
+    <a class="card dm-item" href="{% url 'messaging:detail' entry.conversation.id %}">
+      <span data-dm-unread="{{ entry.conversation.id }}" hidden></span>
+      <div class="dm-item-head">
+        <strong>{{ entry.other.username }}</strong>
+        <span class="muted">{{ entry.conversation.item.name }}</span>
+      </div>
+      <p class="dm-excerpt muted">
+        {% if entry.last %}{{ entry.last.body|truncatechars:40 }}{% else %}暂无消息{% endif %}
+      </p>
+      {% if entry.last %}<time class="muted">{{ entry.last.created_at|date:"m-d H:i" }}</time>{% endif %}
+    </a>
+  {% empty %}
+    <p class="muted">还没有私信会话。</p>
+  {% endfor %}
+</div>

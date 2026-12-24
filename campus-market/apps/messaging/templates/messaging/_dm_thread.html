@@ -1,0 +1,10 @@
+<div id="dm-thread" data-conversation-id="{{ conversation.id }}"{% if last_message_id %} data-through-id="{{ last_message_id }}"{% endif %}>
+  {% for message in messages %}
+    <div class="dm-message{% if message.sender_id == request.user.id %} mine{% endif %}">
+      <div class="dm-meta muted">{{ message.sender.username }} · {{ message.created_at|date:"m-d H:i" }}</div>
+      <p class="pre">{{ message.body }}</p>
+    </div>
+  {% empty %}
+    <p class="muted">暂无消息。</p>
+  {% endfor %}
+</div>
