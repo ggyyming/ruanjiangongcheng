@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}测试文档库 · 需求文档智能审查{% endblock %}
+{% block content %}
+<h1>审查测试文档库</h1>
+<p>{{ total }} 份虚构文档。下载后在测试小组中逐份提交，首次有效提交会锁定组员。</p>
+<a href="{% url 'submissions:sample' 'all' %}">下载全部样例与预期结果（ZIP）</a>
+<p>先在同一小组依次提交 A01、A02、A03，观察候选从 5 条降至 2 条再到 0 条。教师回到旧版逐项确认解决。</p>
+<p>预期数量仅针对本地规则，包含人工核对项。零候选不能证明文档正确。拒收样例应保持原版本和锁组状态。</p>
+{% for title, items in groups.items %}
+<h2>{{ title }}</h2>
+<div class="table-scroll"><table>
+<thead><tr><th scope="col">下载文档</th><th scope="col">本地预期</th><th scope="col">核对要点</th></tr></thead>
+<tbody>{% for item in items %}<tr>
+<th scope="row"><a href="{% url 'submissions:sample' item.code %}">{{ item.filename }}</a></th>
+<td>{{ item.expected }}</td><td>{{ item.check }}</td>
+</tr>{% endfor %}</tbody>
+</table></div>
+{% endfor %}
+{% endblock %}

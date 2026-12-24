@@ -39,7 +39,9 @@ uv run --locked python manage.py runserver 127.0.0.1:8001
 
 先以教师身份建班、创建小组并复制邀请码。切换到学生账号入班，再以教师身份打开班级页面，从学生名单分组。可以用两个浏览器配置文件同时保留教师和学生会话。
 
-学生从班级页提交[虚构样例](submissions/samples/)，教师从班级总览查看结果、逐条复核。学生提交修订版后，教师从版本历史打开旧版，核对新版再确认解决。原件保存在本机私有目录 `var/submissions/`。请勿把原件、数据库或密钥加入交付包。
+登录后打开[审查测试文档库](http://127.0.0.1:8001/submissions/samples/)，单独下载或打包下载 [21 份虚构文档](submissions/samples/library/)和预期结果。仅下载不会建版。请用测试小组逐份提交，首次有效提交会锁组。A01 → A02 → A03 的预期候选为 5 → 2 → 0。B 组检查单项规则，C 组检查人工判断与映射，D 组检查格式和证据位置，E 组应拒收。运行 `python manage.py test submissions.tests.test_library` 可逐份复验。
+
+教师从班级总览查看结果、逐条复核。学生提交修订版后，教师从版本历史打开旧版，核对新版再确认解决。原件保存在本机私有目录 `var/submissions/`。请勿把原件、数据库或密钥加入交付包。
 
 ```powershell
 uv run --locked python manage.py check

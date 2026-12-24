@@ -1,3 +1,7 @@
 submissions/samples/*.pdf binary
 submissions/samples/*.docx binary
 submissions/samples/sample-gb18030.txt binary
+submissions/samples/library/*.pdf binary
+submissions/samples/library/*.docx binary
+submissions/samples/library/*.txt binary
+submissions/samples/library/*.md text eol=lf

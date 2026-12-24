@@ -10,6 +10,7 @@
 <p>首次有效提交将同时创建作品和第一版，并锁定本组成员名单。</p>
 {% endif %}
 {% if error %}<p class="errorlist" role="alert">{{ error }}</p>{% endif %}
+<p><a href="{% url 'submissions:library' %}" target="_blank" rel="noopener">在新窗口打开测试文档库</a></p>
 <form method="post" enctype="multipart/form-data">
     {% csrf_token %}
     <p>

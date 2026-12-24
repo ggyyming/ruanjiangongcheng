@@ -27,6 +27,7 @@
         <nav aria-label="主导航">
             <a href="{% url 'class-list' %}">需求文档智能审查</a>
             {% if user.is_authenticated %}
+            <a href="{% url 'submissions:library' %}">测试文档库</a>
             <span>{{ user.username }} {{ user.get_role_display }}</span>
             {% if is_impersonating %}
             <span>（代操作，真实身份 {{ real_user.username }}）</span>
