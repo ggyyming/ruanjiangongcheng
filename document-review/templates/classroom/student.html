@@ -1,15 +1,25 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>{{ enrollment.teaching_class }}</h1>
-{% if enrollment.group %}
-<p>我的小组：{{ enrollment.group }}</p>
-<p><a href="{% url 'submissions:upload' enrollment.group.pk %}">{% if enrollment.group.work %}提交修订版{% else %}首次提交文档{% endif %}</a></p>
-{% if enrollment.group.work %}
-<p><a href="{% url 'work-detail' enrollment.group.work.pk %}">{{ enrollment.group.work.title }}</a></p>
+<a class="back" href="{% url 'class-list' %}"><svg><use href="#back"/></svg>我的教学班</a>
+<div class="page-head"><h1>{{ enrollment.teaching_class.course }}</h1><p>{{ enrollment.teaching_class.term }}　/　{{ enrollment.teaching_class.name }}</p></div>
+<div class="columns">
+<section class="panel stack">
+{% with group=enrollment.group %}
+{% if group %}
+    <div class="row"><h2>我的小组　{{ group }}</h2>
+    <span class="tag {% if group.work %}good{% else %}warn{% endif %}">{% if group.work %}已提交{% else %}待提交{% endif %}</span></div>
+    {% if group.work %}
+    <a class="row file-card" href="{% url 'work-detail' group.work.pk %}"><span><svg><use href="#paper"/></svg> {{ group.work.title }}</span>查看作品 →</a>
+    {% else %}<p class="muted">本组尚未提交作品。首次有效提交后，小组成员将锁定。</p>{% endif %}
+    <div class="actions">
+    <a class="button" href="{% url 'submissions:upload' group.pk %}"><svg><use href="#up"/></svg>{% if group.work %}提交修订版{% else %}首次提交文档{% endif %}</a>
+    {% if group.work %}<a class="button secondary" href="{% url 'submissions:history' group.work.pk %}">版本历史</a>{% endif %}
+    </div>
 {% else %}
-<p>本组尚未提交作品。</p>
+    <h2>等待教师分组</h2><p class="muted">分组完成后，你可以在这里提交本组的需求文档。</p>
 {% endif %}
-{% else %}
-<p>等待教师分组。</p>
-{% endif %}
+{% endwith %}
+</section>
+<aside class="panel tight"><h2>准备提交</h2><p class="muted">支持 Markdown、TXT、Word 和 PDF。每次一份，最大 20 MiB。</p><a href="{% url 'submissions:library' %}">浏览测试文档库 →</a></aside>
+</div>
 {% endblock %}

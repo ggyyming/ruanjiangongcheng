@@ -1,11 +1,32 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}登录 · 需求文档智能审查{% endblock %}
+{% block body_class %}login{% endblock %}
+{% block header %}{% endblock %}
 {% block content %}
-<h1>登录</h1>
-<form method="post">
-    {% csrf_token %}
-    {{ form.as_p }}
-    <input type="hidden" name="next" value="{{ next }}">
-    <button type="submit">登录</button>
-</form>
+<div class="cover">
+    <div class="brand"><img src="{% static 'review/mark.svg' %}" width="40" height="40" alt="">需求文档智能审查</div>
+    <div class="intro">
+        <h1>让每一次修订<br>都有迹可循</h1>
+        <p>提交需求文档，定位问题，跟进教师复核与修订。</p>
+        <img class="art" src="{% static 'review/papers.svg' %}" alt="">
+    </div>
+    <span class="edition">DOCUMENT REVIEW　 /　 COURSE EDITION</span>
+</div>
+<section class="signin">
+    <form method="post">
+        {% csrf_token %}
+        <h2>登录工作台</h2>
+        <p class="muted">使用课程账号继续访问文档审查系统</p>
+        {% if form.errors %}<div role="alert" class="notice error">请检查用户名、密码或账号启用状态后重试。</div>{% endif %}
+        <label for="id_username">用户名</label>
+        <div class="field-icon"><svg><use href="#person"/></svg><input id="id_username" type="text" name="username" placeholder="请输入用户名" autocomplete="username" value="{{ form.username.value|default:'' }}" maxlength="150" required autofocus></div>
+        <label for="id_password">密码</label>
+        <div class="field-icon"><svg><use href="#lock"/></svg><input id="id_password" name="password" type="password" placeholder="请输入密码" autocomplete="current-password" required>
+        <button class="icon" type="button" data-password aria-label="显示密码" aria-pressed="false" hidden><svg><use href="#eye"/></svg></button></div>
+        <input type="hidden" name="next" value="{{ next }}">
+        <button class="enter" type="submit">登录<svg><use href="#arrow"/></svg></button>
+        <p class="hint">如需开通或恢复账号，请联系课程管理员。</p>
+    </form>
+</section>
 {% endblock %}

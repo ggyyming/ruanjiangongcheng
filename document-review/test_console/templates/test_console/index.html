@@ -1,27 +1,42 @@
 {% extends "base.html" %}
+{% block title %}工程测试控制台 · 需求文档智能审查{% endblock %}
+{% block classroom_nav %}{% endblock %}
+{% block console_nav %}aria-current="page"{% endblock %}
 {% block content %}
-<h1>工程测试控制台</h1>
+<div class="page-head row">
+<div><h1>工程测试控制台</h1><p>管理课程账号、班级分组和代操作身份。</p></div><a class="button secondary" href="{% url 'submissions:library' %}"><svg><use href="#library"/></svg>浏览测试文档库</a></div>
 
 {% if is_impersonating %}
-<p>正在以 <strong>{{ current_user.username }}（{{ current_user.get_role_display }}）</strong> 身份操作。</p>
-<form method="post" action="{% url 'test_console:exit' %}">
-  {% csrf_token %}
-  <button type="submit">退出代操作</button>
-</form>
-<p>代操作中不能使用控制台配置。</p>
+<div class="panel stack">
+<h2>当前身份　{{ current_user.username }}（{{ current_user.get_role_display }}）</h2>
+<p>代操作中不能使用控制台配置。可进入教学班查看当前身份的工作区。</p>
+<div class="actions"><a class="button" href="{% url 'class-list' %}">进入教学班</a>
+<form method="post" action="{% url 'test_console:exit' %}">{% csrf_token %}<button class="secondary" type="submit">退出代操作</button></form></div>
+</div>
 {% else %}
-<p>当前管理员：<strong>{{ real_user.username }}</strong></p>
-
+<div class="stack">
+<div class="grid">
+<section class="panel stack">
 <h2>创建师生账号</h2>
 <form method="post" action="{% url 'test_console:create_student' %}">
   {% csrf_token %}
   {{ create_account_form.as_p }}
   <button type="submit">创建学生</button>
-  <button type="submit" formaction="{% url 'test_console:create_teacher' %}">创建教师</button>
+  <button class="secondary" type="submit" formaction="{% url 'test_console:create_teacher' %}">创建教师</button>
 </form>
 
-<h2>师生账号管理</h2>
-<p>停用后该账号将退出登录，保留班级、分组、文档及复核记录。恢复后需重新登录。</p>
+</section>
+<section class="panel stack">
+<h2>切换身份（代操作）</h2>
+<p class="muted">代操作会记录真实管理员和目标身份。不可绕过锁组、配置控制台或发送付费审查。</p>
+<form method="post" action="{% url 'test_console:impersonate' %}">
+  {% csrf_token %}
+  {{ impersonate_form.as_p }}
+  <button type="submit">切换身份</button>
+</form>
+</section></div>
+<div class="row"><h2>师生账号管理</h2><a href="#placement">入班与分组 ↓</a></div>
+<p class="muted">停用后该账号将退出登录，保留班级、分组、文档及复核记录。恢复后需重新登录。</p>
 <div class="table-scroll">
   <table>
     <thead><tr><th scope="col">用户名</th><th scope="col">角色</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
@@ -30,15 +45,15 @@
       <tr>
         <th scope="row">{{ account.username }}</th>
         <td>{{ account.get_role_display }}</td>
-        <td>{{ account.is_active|yesno:"正常,已停用" }}</td>
+        <td><span class="tag {% if account.is_active %}good{% else %}bad{% endif %}">{{ account.is_active|yesno:"正常,已停用" }}</span></td>
         <td>
           {% if account.is_active %}
           <form method="post" action="{% url 'test_console:disable' account.pk %}">
-            {% csrf_token %}<button type="submit" aria-label="停用 {{ account.username }}" style="background:#9c2535">停用</button>
+            {% csrf_token %}<button type="submit" aria-label="停用 {{ account.username }}" class="small danger">停用</button>
           </form>
           {% else %}
           <form method="post" action="{% url 'test_console:enable' account.pk %}">
-            {% csrf_token %}<button type="submit" aria-label="恢复 {{ account.username }}">恢复</button>
+            {% csrf_token %}<button type="submit" class="small secondary" aria-label="恢复 {{ account.username }}">恢复</button>
           </form>
           {% endif %}
         </td>
@@ -50,25 +65,20 @@
   </table>
 </div>
 
-<h2>直接入班</h2>
+<div class="grid" id="placement"><section class="panel stack"><h2>直接入班</h2>
 <form method="post" action="{% url 'test_console:enroll' %}">
   {% csrf_token %}
   {{ enroll_form.as_p }}
   <button type="submit">入班</button>
 </form>
 
-<h2>直接分组</h2>
+</section><section class="panel stack"><h2>直接分组</h2>
 <form method="post" action="{% url 'test_console:assign' %}">
   {% csrf_token %}
   {{ assign_form.as_p }}
   <button type="submit">分组</button>
 </form>
 
-<h2>切换身份（代操作）</h2>
-<form method="post" action="{% url 'test_console:impersonate' %}">
-  {% csrf_token %}
-  {{ impersonate_form.as_p }}
-  <button type="submit">切换</button>
-</form>
+</section></div></div>
 {% endif %}
 {% endblock %}

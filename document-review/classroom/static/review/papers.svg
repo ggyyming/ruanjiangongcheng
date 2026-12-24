@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 340" fill="none">
+<defs>
+ <linearGradient id="sheet" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#d5daff"/></linearGradient>
+ <linearGradient id="edge"><stop stop-color="#aeb2ff"/><stop offset="1" stop-color="#8878fd"/></linearGradient>
+ <linearGradient id="badge" x2="1" y2="1"><stop stop-color="#96f6e4"/><stop offset="1" stop-color="#49cebf"/></linearGradient>
+ <filter id="shadow" x="-50%" y="-50%" width="200%" height="230%"><feDropShadow dx="0" dy="21" stdDeviation="15" flood-color="#211286" flood-opacity=".4"/></filter>
+ <path id="paper" d="M0 14Q0 0 14 0H200L248 48V177Q248 191 234 191H14Q0 191 0 177Z"/>
+ <path id="star" d="M0-15Q1 0 14 0Q1 1 0 15Q-1 1-14 0Q-1 0 0-15" fill="white"/>
+</defs>
+<g stroke="#e7eaff" stroke-opacity=".48" stroke-width="1">
+ <ellipse cx="270" cy="185" rx="253" ry="93" transform="rotate(-15 270 185)"/>
+ <ellipse cx="270" cy="185" rx="253" ry="93" transform="rotate(16 270 185)" stroke-dasharray="5 5"/>
+</g>
+<circle cx="54" cy="258" r="4" fill="#9efde3"/><circle cx="473" cy="78" r="5" fill="#dfdfff"/>
+<use href="#star" transform="translate(125 70) scale(.7)"/><use href="#star" x="457" y="199"/>
+<g filter="url(#shadow)">
+ <g transform="matrix(.94 -.34 .59 .80 87 116)">
+  <use href="#paper" y="63" x="-38" fill="#7265fb" stroke="#b5bdff" stroke-width="2"/>
+  <use href="#paper" y="36" x="-22" fill="url(#edge)" stroke="#d3d8ff" stroke-width="2"/>
+  <use href="#paper" y="7" x="-4" fill="#b6bdff"/>
+  <use href="#paper" fill="url(#sheet)" stroke="#fff" stroke-width="2"/>
+  <path d="M200 0V36Q200 48 212 48H248" fill="#b3bbff"/>
+  <rect x="26" y="24" width="90" height="11" rx="5" fill="#4e45cf"/>
+  <g fill="#b7c0ee">
+   <rect x="26" y="51" width="152" height="6" rx="3"/>
+   <rect x="26" y="67" width="192" height="6" rx="3"/>
+   <rect x="26" y="83" width="174" height="6" rx="3"/>
+   <rect x="26" y="125" width="92" height="6" rx="3"/>
+   <rect x="26" y="141" width="161" height="6" rx="3"/>
+   <rect x="26" y="157" width="131" height="6" rx="3"/>
+  </g>
+  <rect x="24" y="98" width="142" height="16" rx="4" fill="#a2eee4"/><rect x="29" y="103" width="113" height="6" rx="3" fill="#53bdbd"/>
+ </g>
+</g>
+<g filter="url(#shadow)" transform="translate(363 76) rotate(10)">
+ <rect x="-41" y="-41" width="82" height="82" rx="25" fill="url(#badge)" stroke="#bbfff0" stroke-width="2"/>
+ <path d="M-19 0L-5 14L19-14" stroke="#155d67" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<g transform="translate(98 166) rotate(-9)" filter="url(#shadow)">
+ <path d="M-27-24H29Q40-24 40-13V13Q40 24 29 24H-9L-24 36V24H-27Q-38 24-38 13V-13Q-38-24-27-24" fill="white"/>
+ <path d="M-20 0H24" stroke="#7566ef" stroke-width="8" stroke-linecap="round" stroke-dasharray="1 20"/>
+</g></svg>

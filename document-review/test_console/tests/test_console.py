@@ -1,6 +1,7 @@
 from io import StringIO
 
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import Client, RequestFactory, TestCase
 from django.urls import reverse
 
@@ -322,14 +323,14 @@ class ConsoleViewTests(TestCase):
     def test_seed_demo_does_not_change_existing_accounts(self):
         with self.settings(DEBUG=True):
             call_command("seed_demo", stdout=StringIO())
-            admin = User.objects.get(username="demo-admin")
+            admin = User.objects.get(username="root")
             self.assertEqual(admin.role, User.Role.ADMIN)
-            self.assertTrue(admin.check_password("Local-review-demo-01"))
+            self.assertTrue(admin.check_password("123456"))
             self.assertFalse(admin.is_staff or admin.is_superuser)
             with self.settings(TEST_CONSOLE_ENABLED=True, TEST_CONSOLE_ADMIN_IDS=[admin.pk]):
                 page = self.client.post(
                     reverse("login"),
-                    {"username": admin.username, "password": "Local-review-demo-01"},
+                    {"username": admin.username, "password": "123456"},
                     follow=True,
                 )
                 self.assertContains(page, "师生账号管理")
@@ -340,3 +341,28 @@ class ConsoleViewTests(TestCase):
             call_command("seed_demo", stdout=StringIO())
             admin.refresh_from_db()
             self.assertTrue(admin.check_password("changed-local-password"))
+
+    def test_upgrade_retains_foreign_keys_and_rolls_back_on_collision(self):
+        with self.settings(DEBUG=True):
+            self.teacher.username = "demo-teacher-1"
+            self.teacher.set_password("Local-review-demo-01")
+            self.teacher.save()
+            conflict = User.objects.create_user("学生二", role=User.Role.STUDENT)
+            old_student = User.objects.create_user(
+                "demo-student-2", password="Local-review-demo-01", role=User.Role.STUDENT
+            )
+            with self.assertRaises(CommandError):
+                call_command("seed_demo", "--upgrade", stdout=StringIO())
+            self.assertFalse(User.objects.filter(username="root").exists())
+            self.teacher.refresh_from_db()
+            self.assertEqual(self.teacher.username, "demo-teacher-1")
+            conflict.username = "普通学生"
+            conflict.save()
+            call_command("seed_demo", "--upgrade", stdout=StringIO())
+            self.teaching_class.refresh_from_db()
+            self.assertEqual(self.teaching_class.teacher.username, "教师一")
+            self.assertTrue(self.teaching_class.teacher.check_password("jiaoshiyi"))
+            old_student.refresh_from_db()
+            self.assertEqual(old_student.username, "学生二")
+            self.assertTrue(old_student.check_password("xueshenger"))
+            self.assertTrue(User.objects.filter(pk=conflict.pk, username="普通学生").exists())

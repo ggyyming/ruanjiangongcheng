@@ -1,9 +1,15 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>{{ teaching_class }}</h1>
-<p>学生入班邀请码 <code>{{ teaching_class.invite_code }}</code></p>
-<h2>小组作品</h2>
-<p><a href="{% url 'group-create' teaching_class.pk %}">创建小组</a></p>
+<a class="back" href="{% url 'class-list' %}"><svg><use href="#back"/></svg>我的教学班</a>
+<div class="row page-head">
+    <div><h1>{{ teaching_class.course }}</h1><p>{{ teaching_class.term }}　/　{{ teaching_class.name }}</p></div>
+    <a class="button" href="{% url 'group-create' teaching_class.pk %}"><svg><use href="#add"/></svg>创建小组</a>
+</div>
+<section class="panel row invitation">
+    <div class="label-row"><span class="tile"><svg><use href="#users"/></svg></span><div><strong>学生入班邀请码</strong><small>仅分享给本班学生</small></div></div>
+    <div class="actions"><code id="invite">{{ teaching_class.invite_code }}</code><button class="secondary" data-copy hidden aria-live="polite">复制邀请码</button></div>
+</section>
+<div class="row section-title"><h2>小组作品 <small>{{ group_views|length }} 组</small></h2><a href="#roster">学生名单 ↓</a></div>
 <div class="table-scroll">
     <table>
         <thead>
@@ -23,15 +29,15 @@
             <tr>
                 <th scope="row">{{ view.group.name }}</th>
                 {% if view.group.work %}
-                <td>已提交 · 成员已锁定</td>
+                <td><span class="tag good">已提交 · 成员已锁定</span></td>
                 <td>{% if view.latest %}<a href="{% url 'submissions:detail' view.latest.pk %}">v{{ view.latest.number }}</a>{% else %}—{% endif %}</td>
                 <td>{% if view.latest %}<a href="{% url 'reviews:detail' view.latest.pk %}">{% if view.summary.status == "failed" %}审查失败{% elif view.summary.status == "completed" %}已完成{% elif view.summary.status == "running" %}执行中{% else %}待执行{% endif %}</a>{% else %}—{% endif %}</td>
                 <td>{{ view.summary.pending_count|default_if_none:"—" }}</td>
                 <td>{{ view.summary.unverified_count|default_if_none:"—" }}</td>
-                <td>{% if view.summary.has_history_open %}有{% else %}无{% endif %}</td>
-                <td><a href="{% url 'work-detail' view.group.work.pk %}">{{ view.group.work.title }}</a></td>
+                <td>{% if view.summary.has_history_open %}<a href="{% url 'submissions:history' view.group.work.pk %}" class="tag warn">有</a>{% else %}无{% endif %}</td>
+                <td class="break"><a href="{% url 'work-detail' view.group.work.pk %}">{{ view.group.work.title }}</a></td>
                 {% else %}
-                <td>未提交</td>
+                <td><span class="tag warn">未提交</span></td>
                 <td colspan="6">—</td>
                 {% endif %}
             </tr>
@@ -41,7 +47,7 @@
         </tbody>
     </table>
 </div>
-<h2>学生名单</h2>
+<h2 id="roster" class="section-title">学生名单 <small>{{ enrollments|length }} 人</small></h2>
 <div class="table-scroll">
     <table>
         <thead><tr><th scope="col">学生</th><th scope="col">当前分组</th><th scope="col">操作</th></tr></thead>

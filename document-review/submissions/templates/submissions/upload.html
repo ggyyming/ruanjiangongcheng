@@ -1,23 +1,33 @@
 {% extends "base.html" %}
 {% block title %}提交作品 · 需求文档智能审查{% endblock %}
 {% block content %}
-<h1>{% if work %}提交新版本{% else %}提交作品{% endif %}</h1>
-<p>{{ group.teaching_class }} · {{ group.name }}</p>
-{% if work %}
-<p>本组已提交《{{ work.title }}》，成员名单已锁定。继续提交会新建版本，旧版和已有审查结果仍保留。</p>
-<p><a href="{% url 'submissions:history' work.pk %}">查看版本历史</a></p>
-{% else %}
-<p>首次有效提交将同时创建作品和第一版，并锁定本组成员名单。</p>
-{% endif %}
-{% if error %}<p class="errorlist" role="alert">{{ error }}</p>{% endif %}
-<p><a href="{% url 'submissions:library' %}" target="_blank" rel="noopener">在新窗口打开测试文档库</a></p>
-<form method="post" enctype="multipart/form-data">
-    {% csrf_token %}
-    <p>
-        <label for="id_file">选择一份文件</label><br>
-        <input id="id_file" name="file" type="file" accept=".md,.txt,.docx,.pdf" required>
-    </p>
-    <button type="submit">{% if work %}提交新版本{% else %}提交作品{% endif %}</button>
-</form>
-<p>支持 .md、.txt、.docx、.pdf，每次一份，单份不超过 20 MiB（20,971,520 字节）。文件仅在本机解析和保存。文本支持 UTF-8（可带 BOM）或 GB18030；PDF 至少需要一页可提取文字，纯扫描件不接收。</p>
+<a class="back" href="{% url 'class-detail' group.teaching_class_id %}"><svg><use href="#back"/></svg>返回教学班</a>
+<div class="page-head"><h1>{% if work %}提交新版本{% else %}提交作品{% endif %}</h1><p>{{ group.teaching_class }}　/　{{ group.name }}</p></div>
+<div class="columns">
+    <form method="post" enctype="multipart/form-data" class="panel stack">
+        {% csrf_token %}
+        <h2>选择一份文件</h2>
+        {% if error %}<p class="errorlist" role="alert">{{ error }}</p>{% endif %}
+        <label class="drop" for="id_file">
+            <span class="tile"><svg><use href="#up"/></svg></span>
+            <strong id="file-name" aria-live="polite">点击选择文件，或拖放至此</strong>
+            <span class="muted">MD、TXT、DOCX、PDF　/　单份最大 20 MiB</span>
+            <input id="id_file" name="file" type="file" accept=".md,.txt,.docx,.pdf" required>
+        </label>
+        <noscript><style>.drop input{position:static;opacity:1}</style></noscript>
+        {% if work %}<p class="notice">本组已提交《{{ work.title }}》，成员名单已锁定。提交后保留旧版和已有审查结果。</p>
+        {% else %}<p class="notice">首次有效提交将创建作品和第一版，并锁定本组成员名单。</p>{% endif %}
+        <div class="actions">
+            <button type="submit">{% if work %}提交新版本{% else %}提交作品{% endif %}<svg><use href="#arrow"/></svg></button>
+            {% if work %}<a class="button secondary" href="{% url 'submissions:history' work.pk %}">查看版本历史</a>{% endif %}
+        </div>
+    </form>
+    <aside class="stack">
+        <section class="panel tight"><h2>文件要求</h2>
+            <p class="muted">文本支持 UTF-8（可带 BOM）或 GB18030。Word 提取正文和表格，PDF 至少一页有可提取文字，不做 OCR。</p>
+            <p class="muted">单份上限 20,971,520 字节。提交后自动运行本地规则，不触发外部 API。</p>
+        </section>
+        <section class="panel tight"><h3>需要演示文档？</h3><p><a href="{% url 'submissions:library' %}" target="_blank" rel="noopener">在新窗口打开测试文档库 ↗</a></p></section>
+    </aside>
+</div>
 {% endblock %}

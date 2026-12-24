@@ -1,11 +1,14 @@
 {% extends "base.html" %}
 {% block title %}DeepSeek 辅助审查 · {{ work.title }}{% endblock %}
 {% block content %}
-<a href="{% url 'work-detail' work.pk %}">返回作品</a>
+<a class="back" href="{% url 'work-detail' work.pk %}"><svg><use href="#back"/></svg>返回作品</a>
+<div class="page-head">
 <h1>DeepSeek 辅助审查</h1>
 <p>{{ work.title }} · {{ work.group }}{% if version %} · 当前版本 v{{ version.number }}{% endif %}</p>
+</div>
+<div class="stack"><section class="panel stack">
 {% if version %}
-<nav aria-label="选择文档版本">
+<nav class="anchors" aria-label="选择文档版本">
     {% for number in versions %}
     <a href="?version={{ number }}"{% if number == version.number %} aria-current="page"{% endif %}>v{{ number }}</a>
     {% endfor %}
@@ -13,7 +16,7 @@
 <p><a href="{% url 'submissions:detail' version.pk %}">核对本版原文</a></p>
 {% endif %}
 {% if blocked %}
-<p role="status">{{ blocked }}</p>
+<p class="notice" role="status">{{ blocked }}</p>
 {% else %}
 <p>将把 v{{ version.number }} 的全部提取文字和片段序号交给 DeepSeek（{{ model }}）。不附原件或账号字段，正文中的个人信息仍会发送。请先核对发送授权和内容。</p>
 <p>每次确认最多发出一次请求，按 <a href="https://api-docs.deepseek.com/zh-cn/quick_start/pricing/" rel="noreferrer" target="_blank">DeepSeek 官方价格</a>计费。超时也可能产生费用。系统不会自动重试。</p>
@@ -24,11 +27,12 @@
     <button type="submit">发送 v{{ version.number }} 并审查一次</button>
 </form>
 {% endif %}
+</section>
 {% if version %}
 <h2>v{{ version.number }} 的辅助审查记录</h2>
 <p>以下候选供教师核对，不改变本地规则结果或教师决定。</p>
 {% for attempt in attempts %}
-<article>
+<article class="panel tight">
     <h3>{{ attempt.created_at|date:"Y-m-d H:i:s" }} · {{ attempt.teacher.username }}</h3>
     <p>请求模型 {{ attempt.requested_model }}{% if attempt.returned_model %} · 返回标识 {{ attempt.returned_model }}{% endif %}</p>
     {% if attempt.error %}
@@ -49,7 +53,8 @@
     {% endif %}
 </article>
 {% empty %}
-<p>本版尚无 DeepSeek 审查记录。</p>
+<p class="panel empty">本版尚无 DeepSeek 审查记录。</p>
 {% endfor %}
 {% endif %}
+</div>
 {% endblock %}

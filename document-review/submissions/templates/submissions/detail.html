@@ -1,25 +1,24 @@
 {% extends "base.html" %}
 {% block title %}第 {{ version.number }} 版 · {{ version.work.title }}{% endblock %}
 {% block content %}
-<style>
-    .segment { background: #fff; border: 1px solid #dbe5ed; border-radius: .35rem; padding: .75rem 1rem; margin: .75rem 0; }
-    .segment:target { background: #fff5c2; border-color: #c79a00; }
-    .segment-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-    .segment-meta { margin: 0 0 .35rem; color: #4b6275; }
-    .notice { background: #fff8e6; border-left: .25rem solid #c79a00; padding: .75rem 1rem; }
-</style>
-<h1>{{ version.work.title }} · 第 {{ version.number }} 版</h1>
-<p><a href="{% url 'submissions:history' version.work.pk %}">版本历史</a> · <a href="{% url 'submissions:download' version.pk %}">下载原件</a></p>
-{% if can_upload %}<p><a href="{% url 'submissions:upload' version.work.group_id %}">提交新版本</a></p>{% endif %}
-
-<table>
+<a class="back" href="{% url 'submissions:history' version.work.pk %}"><svg><use href="#back"/></svg>版本历史</a>
+<div class="row page-head">
+    <div><h1>{{ version.work.title }} · 第 {{ version.number }} 版</h1><p>{{ version.original_name }}</p></div>
+    <div class="actions">
+    <a class="button secondary" href="{% url 'submissions:download' version.pk %}"><svg><use href="#down"/></svg>下载原件</a>
+    {% if can_upload %}<a class="button secondary" href="{% url 'submissions:upload' version.work.group_id %}">提交新版本</a>{% endif %}
+    <a class="button" href="{% url 'reviews:detail' version.pk %}">查看审查结果 <svg><use href="#arrow"/></svg></a>
+    </div>
+</div>
+<div class="stack">
+<div class="table-scroll meta"><table>
     <tbody>
         <tr><th scope="row">原件</th><td>{{ version.original_name }}</td></tr>
         <tr><th scope="row">格式</th><td>{{ version.get_file_format_display }}{% if version.encoding %} · 编码 {{ version.encoding }}{% endif %}</td></tr>
         <tr><th scope="row">提交</th><td>{{ version.submitted_by.username }} · {{ version.submitted_at|date:"Y-m-d H:i" }}</td></tr>
-        <tr><th scope="row">审查状态</th><td>{{ review.label }} · <a href="{% url 'reviews:detail' version.pk %}">查看审查结果</a></td></tr>
+        <tr><th scope="row">审查状态</th><td>{{ review.label }}</td></tr>
     </tbody>
-</table>
+</table></div>
 
 {% if version.file_format == "pdf" %}
 <div class="notice" role="note">
@@ -32,15 +31,16 @@
 <p>提取范围：正文段落与表格文字；页眉页脚、批注、图片、文本框和嵌套表格不提取。</p>
 {% endif %}
 
-<h2>原文片段</h2>
-<p>位置随片段绑定到本版本，可用片段锚点回到原文。</p>
+<section class="panel paper"><h2>原文片段</h2>
+<p class="muted">点击位置可定位到本版原文片段。</p>
 {% for segment in version.segments %}
 {% if segment.blank_before %}<p class="segment-meta">空白 {{ segment.blank_before }} 行</p>{% endif %}
 <article class="segment" id="seg-{{ segment.index }}">
-    <p class="segment-meta"><a href="#seg-{{ segment.index }}">{{ segment.location }}</a> · 片段 {{ segment.index }}</p>
+    <p class="segment-meta"><a href="#seg-{{ segment.index }}">{{ segment.location }}</a></p>
     <div class="segment-text">{{ segment.text }}</div>
 </article>
 {% empty %}
 <p>本版没有可定位片段。</p>
 {% endfor %}
+</section></div>
 {% endblock %}

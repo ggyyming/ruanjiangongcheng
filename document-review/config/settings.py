@@ -8,11 +8,13 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or (
 )
 ALLOWED_HOSTS = ["127.0.0.1", "localhost", "[::1]"]
 ROOT_URLCONF = "config.urls"
+STATIC_URL = "/static/"
 
 INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
+    "django.contrib.staticfiles",
     "classroom",
     "submissions",
     "reviews",

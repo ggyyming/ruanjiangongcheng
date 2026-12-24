@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block title %}{{ title }} · 需求文档智能审查{% endblock %}
 {% block content %}
-<h1>{{ title }}</h1>
-<form method="post">
-    {% csrf_token %}
-    {{ form.as_p }}
-    <button type="submit">确认</button>
-</form>
+<div class="narrow">
+<a class="back" href="{% url 'class-list' %}"><svg><use href="#back"/></svg>我的教学班</a>
+<section class="panel stack">
+    <h1>{{ title }}</h1>
+    <form method="post">{% csrf_token %}{{ form.as_p }}<button class="enter" type="submit">确认</button></form>
+</section>
+</div>
 {% endblock %}
