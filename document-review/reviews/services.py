@@ -26,8 +26,7 @@ from .models import Decision, Issue, Resolution, ReviewRun, ReviewTask
 from .profiles import profile
 from .rules import run_rules
 
-TEMPLATE_ID = "TPL-COURSE-01"
-TEMPLATE_VERSION = "v2.0"
+TEMPLATE_VERSION = "v3.0"
 
 
 def _get_version(version_id):
@@ -42,8 +41,8 @@ def _get_version(version_id):
 def _run_once(task):
     """执行一轮审查：运行本地规则，成功发布候选，失败记录历史。"""
     if not task.profile:
-        task.profile = profile(task.version.segments)
-        task.template_id = _template_id(task.profile)
+        task.profile = profile(task.version.work.group.teaching_class)
+        task.template_id = task.profile["key"]
         task.template_version = TEMPLATE_VERSION
         task.save(update_fields=["template_id", "template_version", "profile"])
     task.status = ReviewTask.Status.RUNNING
@@ -75,15 +74,11 @@ def _run_once(task):
     return task
 
 
-def _template_id(spec):
-    return TEMPLATE_ID if spec["key"] == "srs" else spec["key"]
-
-
 def queue_review(version, spec):
     return ReviewTask.objects.create(
         version=version,
         profile=spec,
-        template_id=_template_id(spec),
+        template_id=spec["key"],
         template_version=TEMPLATE_VERSION,
     )
 
@@ -96,23 +91,23 @@ def change_standard(user, version, choice):
         raise PermissionDenied
     task = ReviewTask.objects.select_for_update().get(version=version)
     if task.status != ReviewTask.Status.COMPLETED:
-        raise ValidationError("只能切换已完成审查的标准。")
+        raise ValidationError("只能切换已完成审查的模板。")
     active = task.issues.select_for_update().filter(archived_in=None)
     if Decision.objects.filter(issue__in=active).exists():
-        raise ValidationError("已有复核决定，请提交新版后选择标准。")
-    spec = profile(version.segments, choice, version.work.group.teaching_class)
+        raise ValidationError("已有复核决定，请提交新版后选择模板。")
+    spec = profile(version.work.group.teaching_class, choice)
     if task.template_version == TEMPLATE_VERSION and task.profile.get("key") == spec["key"]:
-        raise ValidationError("当前已采用该标准，无需重复审查。")
+        raise ValidationError("当前已采用该模板，无需重复审查。")
     prior = task.runs.filter(status=ReviewRun.Status.COMPLETED).last()
     if not prior:
         raise ValidationError("未找到原执行记录，保留当前结果。")
     active.update(archived_in=prior)
     task.profile = spec
-    task.template_id = _template_id(spec)
+    task.template_id = spec["key"]
     task.template_version = TEMPLATE_VERSION
     task.save(update_fields=["profile", "template_id", "template_version"])
     if _run_once(task).status != ReviewTask.Status.COMPLETED:
-        raise ValidationError("切换标准失败，已保留原结果。")
+        raise ValidationError("切换模板失败，已保留原结果。")
 
 
 @transaction.atomic
@@ -121,7 +116,7 @@ def start_review(version_id):
     version = _get_version(version_id)
     task = ReviewTask.objects.select_for_update().filter(version=version).first()
     if task is None:
-        task = queue_review(version, profile(version.segments))
+        task = queue_review(version, profile(version.work.group.teaching_class))
     elif task.status != ReviewTask.Status.PENDING:
         return None
     _run_once(task)
@@ -134,7 +129,7 @@ def record_start_failure(version_id):
     task, _ = ReviewTask.objects.select_for_update().get_or_create(
         version_id=version_id,
         defaults={
-            "template_id": TEMPLATE_ID,
+            "template_id": "general",
             "template_version": TEMPLATE_VERSION,
             "status": ReviewTask.Status.PENDING,
         },

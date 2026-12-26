@@ -32,7 +32,7 @@ class WorkflowTests(TempStorageMixin, TransactionTestCase):
             self.settings(TEST_CONSOLE_ENABLED=True, TEST_CONSOLE_ADMIN_IDS=[self.admin.pk])
         )
 
-    def submit(self, text="R-01 用户应尽快提交"):
+    def submit(self, text="R-01 用户应提交文挡"):
         file = SimpleUploadedFile("demo.md", text.encode())
         response = self.client.post(self.upload, {"file": file})
         self.assertEqual(response.status_code, 302)
@@ -43,7 +43,7 @@ class WorkflowTests(TempStorageMixin, TransactionTestCase):
         version = self.submit()
         work = reverse("work-detail", args=[version.work_id])
         result = reverse("reviews:detail", args=[version.pk])
-        issue = Issue.objects.get(task__version=version, category="vague")
+        issue = Issue.objects.get(task__version=version, category="typo")
         decide = reverse("reviews:decide", args=[issue.pk])
         resolve = reverse("reviews:resolve", args=[issue.pk])
         self.assertEqual(self.client.post(decide).status_code, 403)
@@ -97,7 +97,9 @@ class WorkflowTests(TempStorageMixin, TransactionTestCase):
             self.assertEqual(task.runs.count(), 2)
 
     def test_summary_query_count_is_bounded(self):
-        version = self.submit("\n".join(f"R-{n:03} 用户提交申请" for n in range(100)))
+        version = self.submit(
+            "\n".join(f"第{n}条申请必须成功。第{n}条申请必须拒绝。" for n in range(100))
+        )
         with CaptureQueriesContext(connection) as queries:
             summary = review_summary(version.work_id)
         self.assertGreaterEqual(summary["pending_count"], 100)

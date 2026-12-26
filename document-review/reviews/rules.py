@@ -1,357 +1,228 @@
-"""本地审查规则（B 包，不接入外部 AI）。
-
-输入为 A 提供的有序片段列表：{"index": 1, "location": "第 1 行", "text": "…"}。
-输出候选字典列表：{"category", "title", "explanation", "template_ref", "evidence"}。
-
-规则口径（TPL-COURSE-01 v0.1 与任务书固定文本表）：
-- 章节缺项：接受明确的内容位置映射，不只匹配标题字面；缺项只引用模板编号，
-  不编造行号；空标题提示内容待补充；不适用缺理由单独提示，有理由交人工核对。
-- 模糊表述：命中“尽快、适当、及时、友好”。
-- 验收条件缺失：有编号的需求（R-01、DR-R-01）无同条验收，也找不到按编号
-  关联的验收依据；不用其他编号的依据抵消。
-- 术语不一致：同一版本同时出现“学生/读者”或“教师/老师”的一对，附全部位置。
-- 人工核对：未编号的需求语句或无法识别的结构，不擅自判定质量合格。
-"""
+"""离线通用校对。只提供有原文依据的疑点，不替作者修改文字。"""
 
 import re
 
-from . import report_checks
-from .profiles import SECTIONS, section_map
+from .report_checks import finding, structure
 
-TEMPLATE_SECTIONS = [
-    ("TPL-01", ("背景", "目标", "范围")),
-    ("TPL-02", ("角色", "权限")),
-    ("TPL-03", ("功能需求", "用例")),
-    ("TPL-04", ("业务规则", "待确认")),
-    ("TPL-05", ("术语", "数据", "状态")),
-    ("TPL-06", ("质量要求",)),
-    ("TPL-07", ("验收标准", "需求追踪")),
-    ("TPL-08", ("来源", "版本", "限制")),
-]
-
-VAGUE_WORDS = ("尽快", "适当", "及时", "友好")
-TERM_PAIRS = (("学生", "读者"), ("教师", "老师"))
-REQUIREMENT_ID = re.compile(r"(?<![A-Za-z0-9_-])(?:DR-)?R-\d+(?![A-Za-z0-9_-])")
-HEADING_NUMBER = re.compile(r"^\s*#+\s*|\s*$")
-MAPPING = re.compile(
-    r"TPL-0*(\d)\s*(?:见|参见|详见|对应|映射至|位于)\s*第?\s*([0-9一二三四五六七八九十]+)\s*[节章]?"
-)
-SECTION_TITLE = re.compile(r"^\s*(?:#+\s*)?(?:\d+[.、)）\s]+)?(.{0,40}?)\s*(?:（TPL-0\d）)?\s*$")
-NOT_APPLICABLE = re.compile(r"不适用")
-
-# 未编号需求语句：以要求性动词开头且不含任何需求编号
-UNNUMBERED_REQUIREMENT = re.compile(r"^\s*(?:需要|需求|要求|系统应|必须|应当|应|不得)")
-
-
-def _strip_heading(text):
-    return HEADING_NUMBER.sub("", text).strip(" -–—")
-
-
-def _heading_keywords(text):
-    """去掉编号与标记后返回标题文字；空字符串表示不是标题行。"""
-    match = SECTION_TITLE.match(text)
-    if not match:
-        return ""
-    title = _strip_heading(text)
-    return title if len(title) <= 40 else ""
-
-
-def _is_heading(text):
-    stripped = _strip_heading(text)
-    if not stripped or len(stripped) > 40:
-        return False
-    return bool(SECTION_TITLE.match(text)) and (
-        stripped in SECTIONS["srs"]
-        or text.lstrip().startswith("#")
-        or re.match(r"^\s*TPL-0[1-8](?!\d)", text)
-        and not MAPPING.search(text)
-        or re.match(r"^\s*\d+[.、)）\s]", text)
-        or re.match(r"^\s*第\s*[一二三四五六七八九十\d]+\s*[节章]", text)
-    )
-
-
-def _evidence(segments):
-    return [
-        {"index": seg["index"], "location": seg["location"], "text": seg["text"]}
-        for seg in segments
-    ]
-
-
-def _match_section(segments, matches):
-    """第一个匹配标题后、下个标题前至少有一段非空正文。"""
-    heading = None
-    for segment in segments:
-        text = segment["text"]
-        if _is_heading(text):
-            if heading is not None:
-                break
-            if matches(text):
-                heading = segment
-        elif heading is not None and text.strip() and not MAPPING.search(text):
-            return heading, True
-    return heading, False
-
-
-def _find_mapping_target(segments, target_number):
-    pattern = re.compile(rf"^\s*#*\s*(?:第\s*)?{target_number}(?:\s*[节章.、)）]|\s+|$)")
-    _, has_body = _match_section(segments, pattern.match)
-    return has_body
-
-
-def _table_mappings(segments):
-    """映射表中的章节号必须能在原文定位，不能只凭 TPL 编号免除检查。"""
-    targets = set()
-    rows = {}
-    current = None
-    for s in segments:
-        text = s["text"].strip()
-        if match := re.match(r"^#*\s*(\d+(?:\.\d+)*)[.、\s]+", text):
-            current = match[1]
-        elif _is_heading(text):
-            current = None
-        elif text.startswith("|"):
-            if match := re.match(r"^\|\s*(TPL-0[1-8])[^|]*\|(.+)", text):
-                rows[match[1]] = re.findall(
-                    r"\|\s*(?:第\s*)?(\d+(?:\.\d+)*)(?=\s|[、节章|])", "|" + match[2]
-                )
-            elif current:
-                targets.add(current)
-        elif current and not _is_heading(text) and text:
-            targets.add(current)
-    return {code for code, nums in rows.items() if nums and targets.issuperset(nums)}
-
-
-def _section_issues(segments):
-    issues = []
-    mapped = _table_mappings(segments)
-    for template_ref, keywords in TEMPLATE_SECTIONS:
-        if template_ref in mapped:
-            continue
-        number = template_ref[-1]
-        reference = re.compile(rf"TPL-0*{number}(?!\d)")
-
-        def matches(text):
-            title = _heading_keywords(text)
-            return all(keyword in title for keyword in keywords) or (
-                reference.search(title) and not MAPPING.search(title)
-            )
-
-        heading, content = _match_section(segments, matches)
-        if heading is not None:
-            if not content:
-                heading_title = _strip_heading(heading["text"])
-                issues.append(
-                    {
-                        "category": "template",
-                        "title": f"内容待补充：{template_ref}",
-                        "explanation": f"只有“{heading_title}”标题，没有实质内容。",
-                        "template_ref": template_ref,
-                        "evidence": _evidence([heading]),
-                    }
-                )
-            continue
-        mapping = next(
-            (
-                (seg, match.group(2))
-                for seg in segments
-                for match in MAPPING.finditer(seg["text"])
-                if match.group(1) == number
-            ),
-            None,
-        )
-        if mapping and _find_mapping_target(segments, mapping[1]):
-            continue
-        issues.append(
-            {
-                "category": "template",
-                "title": f"缺少内容项：{template_ref}",
-                "explanation": "映射目标不可定位或没有内容。"
-                if mapping
-                else "未找到对应章节或内容位置映射。",
-                "template_ref": template_ref,
-                "evidence": _evidence([mapping[0]]) if mapping else [],
-            }
-        )
-    # 不适用声明：缺理由单独提示；有理由交人工核对
-    for segment in segments:
-        if NOT_APPLICABLE.search(segment["text"]) and not re.search(
-            r'[“「"‘]不适用|(?:暂不|是否|若).*不适用', segment["text"]
-        ):
-            after = segment["text"].split("不适用", 1)[1].strip(" ：:，,。")
-            if len(after) >= 2:
-                issues.append(
-                    {
-                        "category": "manual",
-                        "title": "不适用内容需人工核对",
-                        "explanation": "原文给出了不适用说明，需核对其适用范围和理由。",
-                        "template_ref": "",
-                        "evidence": _evidence([segment]),
-                    }
-                )
-            else:
-                issues.append(
-                    {
-                        "category": "template",
-                        "title": "不适用说明缺少理由",
-                        "explanation": "内容声明不适用，但未提供理由。",
-                        "template_ref": "",
-                        "evidence": _evidence([segment]),
-                    }
-                )
-    return issues
-
-
-def _vague_issues(segments):
-    issues = []
-    for word in VAGUE_WORDS:
-        for segment in segments:
-            if word in segment["text"]:
-                issues.append(
-                    {
-                        "category": "vague",
-                        "title": f"模糊表述：“{word}”",
-                        "explanation": f"原文出现可能影响理解和验收的模糊表述“{word}”。",
-                        "template_ref": "",
-                        "evidence": _evidence([segment]),
-                    }
-                )
-    return issues
-
-
-def _has_acceptance(text):
-    marker = re.search(r"验收(?:条件|标准|依据)?", text)
-    if not marker or re.search(
-        r"缺少验收|未提供验收|验收(?:条件|标准|依据)?[：: ]*(?:待填|待补|暂无|缺失|未定)", text
-    ):
-        return False
-    content = REQUIREMENT_ID.sub("", text[marker.end() :])
-    return bool(re.search(r"[^\W_]", content))
-
-
-def _acceptance_issues(segments):
-    issues = []
-    ids = {}
-    for segment in segments:
-        text = segment["text"].strip()
-        if re.search(r"已撤销|已废弃|已作废|已撤回", text):
-            continue
-        for match in REQUIREMENT_ID.finditer(text):
-            prefix = text[: match.start()].strip("#* |-：:【[（(")
-            if (
-                not prefix
-                or prefix in {"需求", "编号", "需求编号", "验收", "验收条件", "验收标准"}
-                or _has_acceptance(text)
-            ):
-                ids.setdefault(match.group(0), []).append(segment)
-    for requirement_id, segments_with_id in ids.items():
-        if any(_has_acceptance(seg["text"]) for seg in segments_with_id):
-            continue
-        issues.append(
-            {
-                "category": "acceptance",
-                "title": f"需求 {requirement_id} 缺少验收条件",
-                "explanation": "该编号需求没有同条验收条件，也未找到按编号关联的验收依据。",
-                "template_ref": "",
-                "evidence": _evidence(segments_with_id),
-            }
-        )
-    return issues
-
-
-def _term_issues(segments):
-    issues = []
-    for term_a, term_b in TERM_PAIRS:
-        a_segments = [seg for seg in segments if term_a in seg["text"]]
-        b_segments = [seg for seg in segments if term_b in seg["text"]]
-        if a_segments and b_segments:
-            note = f"同一版本同时出现“{term_a}”与“{term_b}”，不自动认定同义，请人工核对。"
-            issues.append(
-                {
-                    "category": "term",
-                    "title": f"术语不一致：“{term_a}”/“{term_b}”",
-                    "explanation": note,
-                    "template_ref": "",
-                    "evidence": _evidence(a_segments + b_segments),
-                }
-            )
-    return issues
-
-
-def _manual_issues(segments):
-    issues = []
-    for segment in segments:
-        text = segment["text"].strip()
-        if not text or _is_heading(segment["text"]):
-            continue
-        if REQUIREMENT_ID.search(text):
-            continue
-        if UNNUMBERED_REQUIREMENT.match(text):
-            issues.append(
-                {
-                    "category": "manual",
-                    "title": "未编号需求需人工核对",
-                    "explanation": "该语句像需求描述但没有需求编号，结构无法识别，请人工核对。",
-                    "template_ref": "",
-                    "evidence": _evidence([segment]),
-                }
-            )
-    return issues
-
-
-SUGGESTIONS = {
-    "template": "补充对应章节，或用模板编号指明已有正文的位置。",
-    "vague": "把模糊词替换为可检查的条件、时限或具体结果，并注明测量场景。",
-    "acceptance": "补充前置条件、操作和可观察结果，使用同一编号关联验收依据。",
-    "term": "若指同一角色，请统一名称。若职责不同，请分别说明权限。",
-    "manual": "核实适用范围。若是独立需求，请补充唯一编号及验收依据。",
+SPELLING = {
+    "用户登路": "用户登录",
+    "系统登路": "系统登录",
+    "登陆界面": "登录界面",
+    "按扭": "按钮",
+    "登陆帐号": "登录账号",
+    "登陆功能": "登录功能",
+    "注册帐户名": "注册账户名",
+    "因该完成": "应该完成",
+    "以经完成": "已经完成",
+    "以经提交": "已经提交",
+    "因该提供": "应该提供",
+    "操做": "操作",
+    "需秋": "需求",
+    "测式报告": "测试报告",
+    "测式用例": "测试用例",
+    "侧试": "测试",
+    "结杲": "结果",
+    "资科": "资料",
+    "录人信息": "录入信息",
+    "备份文挡": "备份文档",
+    "的的": "的",
+    "是是": "是",
+    "错务": "错误",
+    "自已": "自己",
+    "建义": "建议",
+    "意建": "意见",
+    "分折": "分析",
+    "检査": "检查",
+    "计蒜": "计算",
+    "完毕毕": "完毕",
+    "遵遁": "遵循",
+    "帐户密玛": "账户密码",
+    "大慨": "大概",
+    "不知所错": "不知所措",
+    "通迅": "通讯",
+    "一但发生": "一旦发生",
+    "决对不能": "绝对不能",
+    "以至于于": "以至于",
+    "用戸": "用户",
+    "登陆系统": "登录系统",
+    "登陆账号": "登录账号",
+    "用户登陆": "用户登录",
+    "登陆密码": "登录密码",
+    "登陆页面": "登录页面",
+    "登陆成功": "登录成功",
+    "登陆失败": "登录失败",
+    "登陆后": "登录后",
+    "密玛": "密码",
+    "帐昊": "账号",
+    "数椐": "数据",
+    "数剧库": "数据库",
+    "数据厍": "数据库",
+    "数据丢矢": "数据丢失",
+    "软体件": "软件",
+    "需球": "需求",
+    "需耍": "需要",
+    "功嫩": "功能",
+    "功熊": "功能",
+    "权艰": "权限",
+    "权根": "权限",
+    "验正码": "验证码",
+    "验收标淮": "验收标准",
+    "响映时间": "响应时间",
+    "返馈": "反馈",
+    "错别宇": "错别字",
+    "文挡": "文档",
+    "文档格试": "文档格式",
+    "提文档交": "提交文档",
+    "测拭": "测试",
+    "输人框": "输入框",
+    "输岀": "输出",
+    "输人密码": "输入密码",
+    "应孩": "应该",
+    "己经": "已经",
+    "己完成": "已完成",
+    "在次提交": "再次提交",
+    "在次确认": "再次确认",
+    "在此基础之上上": "在此基础之上",
+    "按装": "安装",
+    "布署": "部署",
+    "进行行测试": "进行测试",
+    "进行进行": "进行",
+    "系统系统": "系统",
+    "可以可以": "可以",
+    "以及以及": "以及",
+    "必需遵守": "必须遵守",
+    "必需完成": "必须完成",
+    "截止目前": "截至目前",
+    "再接再励": "再接再厉",
+    "一如继往": "一如既往",
+    "迫不急待": "迫不及待",
+    "不言而谕": "不言而喻",
+    "毋庸质疑": "毋庸置疑",
+    "一愁莫展": "一筹莫展",
+    "一目了然然": "一目了然",
+    "相辅相承": "相辅相成",
+    "不尽人意意": "不尽人意",
+    "错综复朵": "错综复杂",
+    "循序渐近": "循序渐进",
+    "不可思意": "不可思议",
+    "进一部完善": "进一步完善",
 }
+WORDS = re.compile("|".join(map(re.escape, sorted(SPELLING, key=len, reverse=True))))
+ORDINAL = re.compile(
+    r"(第[一二三四五六七八九十\d]+[条次笔件本])(?:申请|请求|提交|登记|预约)?(?:必须|应当|应)(成功|通过|允许|拒绝|失败)"
+)
+PERMISSION = re.compile(
+    r"^(?:每名|所有)?(学生|教师|老师|管理员|用户|访客|游客|成员|申请人|普通用户)(可以|允许|可|不得|不能|不可|禁止|不允许)(.{2,35})$"
+)
+LIMIT = re.compile(
+    r"^(.{1,26}?)(最多|至多|不得超过|不能超过|不超过|至少|不得少于|不少于|上限为|下限为)(.{0,8}?)(\d+(?:\.\d+)?|[零一二两三四五六七八九十]+)(分钟|小时|秒|天|次|份|本|件|条|个|人|张|页|字|MB|MiB|GB|%)(.{0,18})$"
+)
+DIGITS = dict(zip("零一二三四五六七八九两", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 2], strict=True))
+
+
+def number(text):
+    if text[0].isdigit():
+        return float(text)
+    if text in DIGITS:
+        return DIGITS[text]
+    if re.fullmatch("[一二三四五六七八九]?十[一二三四五六七八九]?", text):
+        tens, units = text.split("十")
+        return DIGITS.get(tens, 1) * 10 + DIGITS.get(units, 0)
+    return None
+
+
+def conflicts(segments):
+    # ponytail: 比较同主语、动作和单位的显式约束，复杂条件与推理留给教师。
+    actions = {}
+    limits = {}
+    accepted = {}
+    for s in segments:
+        for m in ORDINAL.finditer(s["text"]):
+            actions.setdefault(m[1], {})[m[2] in ("拒绝", "失败")] = s
+        for match in re.finditer(
+            r"(预约|借阅|提交|上传)第([一二三四五六七八九十\d]{1,8})([本份件张条])([^，。；]{0,8}?)(?:时)?[，,]?(?:系统)?(?:应当|应该|必须|应)(?:允许|成功|通过)",
+            s["text"],
+        ):
+            ordinal = number(match[2])
+            key = (match[1], match[3], match[4])
+            if ordinal is not None and (key not in accepted or ordinal > accepted[key][0]):
+                accepted[key] = (ordinal, match[2], s)
+        for sentence in re.split(r"[。！？；;\n]", s["text"]):
+            if len(sentence) > 100:
+                continue
+            text = re.sub(r"^(?:(?:DR-)?R-\d+|[-*•]|\d+[.、])\s*", "", sentence.strip())
+            text = re.sub(r"\s", "", text)
+            if m := PERMISSION.fullmatch(text):
+                actions.setdefault(m[1] + m[3], {})[m[2] not in ("允许", "可", "可以")] = s
+            if m := LIMIT.fullmatch(text):
+                subject, op, action, value, unit, suffix = m.groups()
+                count = number(value)
+                if count is None:
+                    continue
+                side = "min" if op in {"至少", "不得少于", "不少于", "下限为"} else "max"
+                bounds = limits.setdefault((subject + action, unit, suffix), {"min": {}, "max": {}})
+                bounds[side][count] = s
+    for label, pair in actions.items():
+        if len(pair) == 2:
+            yield finding(
+                "conflict",
+                f"「{label}」的处理结果可能冲突",
+                "原文同时出现肯定与否定要求。",
+                "核对适用对象和前提是否相同，再统一两处要求。",
+                list(pair.values()),
+                "high",
+            )
+    for (subject, unit, suffix), bounds in limits.items():
+        low, high = bounds["min"], bounds["max"]
+        if low and high and max(low) > min(high):
+            reason = "最低要求高于允许的上限。"
+        elif len(low) > 1 or len(high) > 1:
+            reason = "同一表述出现不同的数量限制。"
+        else:
+            result = accepted.get((subject[-2:], unit, suffix))
+            if high and result and result[0] > min(high):
+                yield finding(
+                    "conflict",
+                    f"第{result[1]}{unit}可能超过上限",
+                    "数量上限与允许通过的序号不一致。",
+                    "核对是否属于同一时段、同一对象，或存在已释放的名额。",
+                    [high[min(high)], result[2]],
+                    "high",
+                )
+            continue
+        yield finding(
+            "conflict",
+            f"「{subject}」的数量限制待核对",
+            reason,
+            "核实两处是否适用同一条件，统一数值或注明例外。",
+            [*low.values(), *high.values()],
+            "high",
+        )
 
 
 def run_rules(segments, spec=None):
-    """显式提供标准时按文档类型检查。保留原需求模板调用方式。"""
     segments = list(segments)
-    key = spec["key"] if spec else "srs"
-    issues = []
-    if key == "srs":
-        issues.extend(_section_issues(segments))
-        if spec:
-            for issue in issues:
-                if "不适用" in issue["title"]:
-                    issue["suggestion"] = "说明本项不适用的业务范围及理由，并与前文约束核对。"
-                ref = issue["template_ref"]
-                if ref:
-                    issue["title"] = issue["title"].replace(ref, section_map(spec)[ref])
-        issues.extend(_term_issues(segments))
-    else:
-        issues.extend(report_checks.structure(segments, spec))
-    if key in {"srs", "general"}:
-        issues.extend(_vague_issues(segments))
-        issues.extend(_acceptance_issues(segments))
-        issues.extend(_manual_issues(segments))
-        if key == "srs" and any("追踪矩阵](" in s["text"] for s in segments):
-            for item in issues:
-                if item["category"] == "acceptance":
-                    item.update(
-                        priority="check",
-                        title="需核对追踪矩阵中的验收依据",
-                        explanation="未在本文件找到关联验收条件。正文另附追踪矩阵，系统未读取附件。",
-                        suggestion="请在追踪矩阵中核实所列编号的验收步骤与预期结果。",
-                    )
-    if spec:
-        issues.extend(report_checks.content(segments, spec))
-    issues.extend(report_checks.conflicts(segments))
-    groups = {}
-    for issue in issues:
-        category = issue["category"]
-        if category in SUGGESTIONS:
-            issue.setdefault("suggestion", SUGGESTIONS[category])
-            issue.setdefault("priority", "check" if category in {"manual", "term"} else "normal")
-        group = groups.setdefault(
-            (category, issue["title"], issue["explanation"]), {**issue, "evidence": {}}
+    issues = list(conflicts(segments))
+    for item in issues:
+        item["evidence"] = sorted(
+            {s["index"]: s for s in item["evidence"]}.values(), key=lambda s: s["index"]
         )
-        group["evidence"].update({s["index"]: s for s in issue["evidence"]})
-    for group in groups.values():
-        group["evidence"] = list(group["evidence"].values())
-    return sorted(
-        groups.values(), key=lambda i: {"high": 0, "normal": 1, "check": 2}[i["priority"]]
-    )
+    mistakes = {}
+    for s in segments:
+        text = re.sub("目的的|的的确确|是是非非|是否是|自已知|分折线", " ", s["text"])
+        for word in dict.fromkeys(WORDS.findall(text)):
+            mistakes.setdefault(word, []).append(s)
+    for word, refs in mistakes.items():
+        replacement = SPELLING[word]
+        issues.append(
+            finding(
+                "typo",
+                f"「{word}」是否应为「{replacement}」？",
+                f"在 {len(refs)} 处原文片段中发现疑似误写或重复用字。",
+                f"结合语境核对「{replacement}」的写法，引用及专有名称请保留原意。",
+                refs,
+            )
+        )
+    if spec:
+        issues.extend(structure(segments, spec["sections"]))
+    return issues

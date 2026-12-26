@@ -7,14 +7,8 @@
 <section class="panel stack">
     <div class="row"><span class="tile"><svg><use href="#paper"/></svg></span>{% if latest %}<span class="tag good">最新版 v{{ latest.number }}</span>{% endif %}</div>
     <h2>文档与审查</h2>
-    {% if latest %}<div class="actions"><a class="button" href="{% url 'reviews:detail' latest.pk %}">审查结果与复核</a><a class="button secondary" href="{% url 'submissions:detail' latest.pk %}">阅读原文</a></div>{% endif %}
+    {% if latest %}<div class="actions"><a class="button" href="{% url 'reviews:detail' latest.pk %}">阅读与审查</a><a class="button secondary" href="{% url 'submissions:detail' latest.pk %}">阅读原文</a></div>{% endif %}
     <p><a href="{% url 'submissions:history' work.pk %}">版本历史与原件下载 →</a></p>
 </section>
-{% if latest and user.role == "teacher" and not is_impersonating %}
-<section class="panel stack">
-    <span class="tile"><svg><use href="#settings"/></svg></span>
-    <h2>DeepSeek 辅助审查</h2><p class="muted">仅负责教师可发起。每次发送前需要确认文档授权与 API 费用。</p>
-    <a class="button secondary" href="{% url 'ai_review:work' work.pk %}">选择版本并查看详情</a>
-</section>
-{% endif %}</div>
+</div>
 {% endblock %}

@@ -21,6 +21,7 @@ from test_console import api
 
 from . import profiles, services
 from .models import Decision, ReviewTask
+from .reading import reading_view
 from .services import decide_issue, resolve_issue, retry_review
 
 _NOTICE_KEY = "review_notice"
@@ -97,6 +98,7 @@ def detail(request, version_id):
             )
         else:
             diff_limited = True
+    rows, outline = reading_view(version.segments, task.profile.get("sections", []) if task else [])
     higher_versions = DocumentVersion.objects.filter(work=work, number__gt=version.number).order_by(
         "number"
     )
@@ -106,6 +108,8 @@ def detail(request, version_id):
         {
             "version": version,
             "work": work,
+            "rows": rows,
+            "outline": outline,
             "task": task,
             "status": status,
             "status_label": ReviewTask.Status(status).label,
@@ -115,6 +119,8 @@ def detail(request, version_id):
             "changes": changes,
             "diff_limited": diff_limited,
             "standards": profiles.choices(work.group.teaching_class) if can_change else [],
+            "mismatch": any(i.title == "未匹配到模板章节" for i in issues),
+            "legacy": task and task.template_version != services.TEMPLATE_VERSION,
             "high": sum(i.priority == "high" for i in issues),
             "categories": dict((i.category, i.get_category_display()) for i in issues),
             "can_review": can_review,
@@ -247,7 +253,7 @@ def change_standard(request, version_id):
         _audit(request, "standard", "version", version.pk, "denied")
         return HttpResponseForbidden()
     try:
-        services.change_standard(request.user, version, request.POST.get("standard", "auto"))
+        services.change_standard(request.user, version, request.POST.get("standard", ""))
     except ValidationError as exc:
         _audit(request, "standard", "version", version.pk, "invalid")
         _set_notice(request, "error", exc.messages[0])

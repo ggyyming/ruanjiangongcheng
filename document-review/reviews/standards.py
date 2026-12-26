@@ -1,6 +1,6 @@
 from django import forms
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
@@ -9,13 +9,13 @@ from classroom.models import TeachingClass, User
 from submissions.parsing import MAX_FILE_SIZE, InvalidSubmission, parse_document
 from test_console import api
 
-from .models import Standard
-from .profiles import HEADING, heading
+from .models import ClassTemplate, Standard
+from .profiles import choices, heading, is_heading, selected
 
 
 class StandardForm(forms.Form):
     course = forms.ModelChoiceField(TeachingClass.objects.none(), label="适用班级")
-    name = forms.CharField(label="标准名称", max_length=60)
+    name = forms.CharField(label="模板名称", max_length=60)
     sections = forms.CharField(
         label="必需章节（每行一个标题）",
         max_length=1500,
@@ -32,7 +32,7 @@ class StandardForm(forms.Form):
     def clean_sections(self):
         names = list(
             dict.fromkeys(
-                s.strip() for s in self.cleaned_data["sections"].splitlines() if s.strip()
+                heading(s) for s in self.cleaned_data["sections"].splitlines() if heading(s)
             )
         )
         if not names or len(names) > 20 or any(len(n) > 60 for n in names):
@@ -63,10 +63,32 @@ def standards(request):
         if not value.isdecimal() or len(value) > 18:
             raise PermissionDenied
         item = get_object_or_404(items, pk=int(value), active=True)
+        ClassTemplate.objects.filter(standard=item).delete()
         item.active = False
         item.save(update_fields=["active"])
         api.audit(
             request, action="retire", object_type="standard", object_id=item.pk, outcome="success"
+        )
+        return redirect("reviews:standards")
+    if request.method == "POST" and "default_course" in request.POST:
+        value = request.POST["default_course"]
+        if not teacher or not value.isdecimal() or len(value) > 18:
+            raise PermissionDenied
+        course = get_object_or_404(TeachingClass, pk=int(value), teacher=teacher)
+        try:
+            standard = selected(course, request.POST.get("standard", ""))
+        except ValidationError as exc:
+            raise PermissionDenied from exc
+        if standard:
+            ClassTemplate.objects.update_or_create(course=course, defaults={"standard": standard})
+        else:
+            ClassTemplate.objects.filter(course=course).delete()
+        api.audit(
+            request,
+            action="default_template",
+            object_type="class",
+            object_id=course.pk,
+            outcome="success",
         )
         return redirect("reviews:standards")
     importing = request.method == "POST" and "import" in request.POST
@@ -80,7 +102,7 @@ def standards(request):
                 dict.fromkeys(
                     heading(s["text"])
                     for s in segments
-                    if HEADING.match(s["text"]) and 0 < len(heading(s["text"])) <= 60
+                    if is_heading(s) and 0 < len(heading(s["text"])) <= 60
                 )
             )
             initial = {"sections": "\n".join(titles[:20])}
@@ -94,6 +116,8 @@ def standards(request):
     )
     if form.is_valid():
         item = Standard.objects.create(author=user, **form.cleaned_data)
+        if teacher and request.POST.get("make_default"):
+            ClassTemplate.objects.update_or_create(course=item.course, defaults={"standard": item})
         api.audit(
             request, action="publish", object_type="standard", object_id=item.pk, outcome="success"
         )
@@ -104,6 +128,20 @@ def standards(request):
         {
             "form": form,
             "public": teacher is None,
+            "defaults": [
+                (
+                    c,
+                    choices(c),
+                    f"custom-{c.classtemplate.standard_id}"
+                    if hasattr(c, "classtemplate")
+                    else "general",
+                )
+                for c in TeachingClass.objects.filter(teacher=teacher).select_related(
+                    "classtemplate"
+                )
+            ]
+            if teacher
+            else [],
             "items": items.select_related("course").order_by("-active", "-pk"),
             "notice": notice,
         },

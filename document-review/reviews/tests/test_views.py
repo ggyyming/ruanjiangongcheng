@@ -39,10 +39,10 @@ class ReviewViewTests(TestCase):
         self.student = make_student()
         self.teaching_class = make_class(self.teacher)
         self.work = make_work(self.teaching_class)
-        self.version = make_version(self.work, 1, texts_to_segments(["系统应尽快返回结果。"]))
+        self.version = make_version(self.work, 1, texts_to_segments(["系统应提交文挡。"]))
         start_review(version_id=self.version.id)
         self.task = ReviewTask.objects.get(version=self.version)
-        self.issue = Issue.objects.get(task=self.task, category=Issue.Category.VAGUE)
+        self.issue = Issue.objects.get(task=self.task, category=Issue.Category.TYPO)
         self.detail_url = reverse("reviews:detail", args=[self.version.id])
         self.client.force_login(self.teacher)
 
@@ -56,8 +56,8 @@ class ReviewViewTests(TestCase):
             resp = self.client.get(self.detail_url)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "已完成")
-        self.assertContains(resp, "模糊表述")
-        self.assertContains(resp, "尽快")
+        self.assertContains(resp, "疑似错别字")
+        self.assertContains(resp, "文挡")
 
     def test_retry_rejected_without_permission(self):
         with patch("test_console.api.can_read", return_value=False), no_audit():
@@ -66,6 +66,9 @@ class ReviewViewTests(TestCase):
 
     def test_retry_requires_failed_status(self):
         with grant_read(), no_audit():
+            page = self.client.get(reverse("reviews:detail", args=[self.version.id]))
+            self.assertContains(page, "分段阅读")
+            self.assertContains(page, "系统应提交文挡。")
             resp = self.client.post(reverse("reviews:retry", args=[self.version.id]))
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(resp.url, self.detail_url)
@@ -76,7 +79,7 @@ class ReviewViewTests(TestCase):
         with patch("test_console.api.can_review", return_value=False), no_audit():
             resp = self.client.post(
                 reverse("reviews:decide", args=[self.issue.id]),
-                {"decision": "confirm", "reason": "确实模糊"},
+                {"decision": "confirm", "reason": "确实误写"},
             )
         self.assertEqual(resp.status_code, 403)
         self.assertEqual(Decision.objects.count(), 0)
@@ -106,7 +109,7 @@ class ReviewViewTests(TestCase):
         with grant_review(), no_audit():
             self.client.post(
                 reverse("reviews:decide", args=[self.issue.id]),
-                {"decision": "confirm", "reason": "确实模糊"},
+                {"decision": "confirm", "reason": "确实误写"},
             )
         v2 = make_version(self.work, 2)
         with grant_review(), no_audit():
@@ -138,7 +141,7 @@ class ReviewViewTests(TestCase):
         with grant_review(), patch("test_console.api.audit") as audit:
             self.client.post(
                 reverse("reviews:decide", args=[self.issue.id]),
-                {"decision": "confirm", "reason": "确实模糊"},
+                {"decision": "confirm", "reason": "确实误写"},
             )
         self.assertTrue(audit.called)
 
@@ -148,7 +151,7 @@ class RetryAfterFailureViewTests(TestCase):
         self.teacher = make_teacher()
         self.teaching_class = make_class(self.teacher)
         self.work = make_work(self.teaching_class)
-        self.version = make_version(self.work, 1, texts_to_segments(["系统应尽快返回结果。"]))
+        self.version = make_version(self.work, 1, texts_to_segments(["系统应提交文挡。"]))
         self.client.force_login(self.teacher)
 
     def test_failed_task_can_retry_from_page(self):
@@ -159,6 +162,9 @@ class RetryAfterFailureViewTests(TestCase):
             ReviewTask.Status.FAILED,
         )
         with grant_read(), no_audit():
+            page = self.client.get(reverse("reviews:detail", args=[self.version.id]))
+            self.assertContains(page, "分段阅读")
+            self.assertContains(page, "系统应提交文挡。")
             resp = self.client.post(reverse("reviews:retry", args=[self.version.id]))
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(resp.url, reverse("reviews:detail", args=[self.version.id]))

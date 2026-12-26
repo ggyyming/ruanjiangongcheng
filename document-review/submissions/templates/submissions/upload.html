@@ -14,8 +14,7 @@
             <span class="muted">MD、TXT、DOCX、PDF　/　单份最大 20 MiB</span>
             <input id="id_file" name="file" type="file" accept=".md,.txt,.docx,.pdf" required>
         </label>
-        <label>审查标准<select name="standard">{% for key,name in standards %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select></label>
-        <small>按文档标题和章节自动识别，无法判断时使用通用检查。指定标准后将按你的选择检查。</small>
+        <p class="muted">本次提交使用「{{ profile.name }}」。文件只在本机处理，教师可按章节阅读。</p>
         <noscript><style>.drop input{position:static;opacity:1}</style></noscript>
         {% if work %}<p class="notice">本组已提交《{{ work.title }}》，成员名单已锁定。提交后保留旧版和已有审查结果。</p>
         {% else %}<p class="notice">首次有效提交将创建作品和第一版，并锁定本组成员名单。</p>{% endif %}
@@ -27,7 +26,7 @@
     <aside class="stack">
         <section class="panel tight"><h2>文件要求</h2>
             <p class="muted">文本支持 UTF-8（可带 BOM）或 GB18030。Word 提取正文和表格，PDF 至少一页有可提取文字，不做 OCR。</p>
-            <p class="muted">单份上限 20,971,520 字节。提交后自动运行本地规则，不触发外部 API。</p>
+            <p class="muted">单份上限 20,971,520 字节。提交后自动检查常见错字和部分逻辑冲突。</p>
         </section>
     </aside>
 </div>

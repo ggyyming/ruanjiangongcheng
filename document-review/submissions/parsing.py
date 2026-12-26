@@ -152,11 +152,20 @@ def _extract_docx(document):
     table_number = 0
     for child in document.element.body.iterchildren():
         if child.tag == qn("w:p"):
-            text = _paragraph_text(Paragraph(child, document))
+            paragraph = Paragraph(child, document)
+            text = _paragraph_text(paragraph)
             if not text:
                 continue
             paragraph_number += 1
             _append_segment(segments, f"第 {paragraph_number} 段", text)
+            style = paragraph.style.name if paragraph.style else ""
+            if style.startswith(("Heading", "标题")):
+                segments[-1]["heading"] = True
+            elif (
+                style.startswith(("List Bullet", "List Number"))
+                or child.find(qn("w:pPr") + "/" + qn("w:numPr")) is not None
+            ):
+                segments[-1]["list_item"] = True
         elif child.tag == qn("w:tbl"):
             table_number += 1
             _extract_table(Table(child, document), table_number, segments)

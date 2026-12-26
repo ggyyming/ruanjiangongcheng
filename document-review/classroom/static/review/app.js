@@ -47,6 +47,32 @@ for (const table of document.querySelectorAll(".table-scroll table")) {
     table.classList.add("mobile-list");
 }
 
+const reader = document.querySelector(".review-layout");
+const chapter = document.getElementById("reader-index");
+const expand = document.getElementById("expand-reader");
+function setReadingMode(full) {
+    reader.classList.toggle("reading-only", full);
+    expand.textContent = full ? "查看疑点" : "专注阅读";
+    expand.setAttribute("aria-pressed", String(full));
+}
+if (expand) {
+    expand.hidden = false;
+    setReadingMode(reader.classList.contains("reading-only"));
+    expand.addEventListener("click", () => setReadingMode(!reader.classList.contains("reading-only")));
+}
+if (chapter) {
+    chapter.hidden = false;
+    chapter.addEventListener("change", () => {
+        const target = document.getElementById("source-" + chapter.value);
+        if (!target) return;
+        reader.querySelectorAll(".selected").forEach(el => el.classList.remove("selected"));
+        target.classList.add("selected");
+        const pane = target.parentElement;
+        pane.scrollTop += target.getBoundingClientRect().top - pane.getBoundingClientRect().top - 12;
+        chapter.value = "";
+    });
+}
+
 // 原文与候选互相定位。链接仍可在禁用脚本时跳转。
 const filters = document.querySelector(".filters");
 if (filters) {
@@ -75,7 +101,7 @@ if (filters) {
         }
         document.getElementById("visible-count").textContent = count + " 组";
         document.getElementById("no-match").hidden = count > 0;
-        focusEvidence(document.querySelector(".issue:not([hidden]) [data-ref]"), false);
+        reader.querySelectorAll(".selected").forEach(el => el.classList.remove("selected"));
     }
     for (const link of document.querySelectorAll("[data-ref]")) {
         const target = document.getElementById("source-" + link.dataset.ref);
@@ -84,9 +110,11 @@ if (filters) {
         target.classList.add("linked");
         const back = document.createElement("a");
         back.href = "#" + card.id;
-        back.textContent = card.querySelector("h2").textContent;
+        back.textContent = "疑点 " + (cards.indexOf(card) + 1);
+        back.title = card.querySelector("h2").textContent;
         target.querySelector("small").append(back);
         back.addEventListener("click", () => {
+            setReadingMode(false);
             if (card.hidden) {
                 controls.forEach(c => c.value = "");
                 filterCards();

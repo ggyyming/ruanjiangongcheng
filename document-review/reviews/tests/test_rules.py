@@ -1,158 +1,119 @@
-"""规则引擎测试：任务书固定文本表的正反例。"""
+"""离线阅读、错字、逻辑冲突和教师模板的回归检查。"""
+
+from io import BytesIO
 
 from django.test import SimpleTestCase
+from docx import Document
 
+from reviews.reading import reading_view
 from reviews.rules import run_rules
-from reviews.tests.factories import texts_to_segments
+from submissions.parsing import parse_document
 
-TEMPLATE = "template"
-VAGUE = "vague"
-ACCEPTANCE = "acceptance"
-TERM = "term"
-MANUAL = "manual"
+from .factories import texts_to_segments
 
 
-def titles(issues, category=None):
-    found = [
-        issue["title"] for issue in issues if category is None or issue["category"] == category
-    ]
-    return found
+class ReadingTests(SimpleTestCase):
+    def test_long_plain_text_and_missing_template(self):
+        text = "请先完成教学任务，再根据要求提交材料。" * 20
+        segments = texts_to_segments([text] + ["普通正文"] * 21)
+        rows, outline = reading_view(segments, ["完全不同"])
+        self.assertGreater(len(outline), 1)
+        self.assertGreater(len(rows[0]["parts"]), 1)
+        self.assertEqual("".join(rows[0]["parts"]), text)
+        self.assertEqual([r["index"] for r in rows], list(range(1, 23)))
 
-
-class TemplateSectionRuleTests(SimpleTestCase):
-    def test_missing_all_sections(self):
-        issues = run_rules(texts_to_segments(["系统应尽快返回结果。"]))
-        missing = [t for t in titles(issues, TEMPLATE) if t.startswith("缺少内容项")]
-        self.assertEqual(len(missing), 8)
-        self.assertIn("缺少内容项：TPL-06", missing)
-        for issue in issues:
-            if issue["category"] == TEMPLATE and issue["title"].startswith("缺少内容项"):
-                self.assertEqual(issue["template_ref"][:4], "TPL-")
-                # 缺项不编造行号：无对应原文时不附位置
-                self.assertEqual(issue["evidence"], [])
-
-    def test_reference_without_content_prompts_missing(self):
-        """无 TPL-06 内容时引用 TPL-06 应提示缺项。"""
-        issues = run_rules(texts_to_segments(["本文参考模板编号 TPL-06。"]))
-        self.assertIn("缺少内容项：TPL-06", titles(issues, TEMPLATE))
-
-    def test_empty_heading_prompts_content_pending(self):
-        """只有“质量要求”标题时提示内容待补充。"""
-        issues = run_rules(texts_to_segments(["## 6. 质量要求"]))
-        self.assertIn("内容待补充：TPL-06", titles(issues, TEMPLATE))
-        found = [i for i in issues if i["title"] == "内容待补充：TPL-06"][0]
-        self.assertEqual(found["evidence"][0]["text"], "## 6. 质量要求")
-
-    def test_not_applicable_without_reason(self):
-        issues = run_rules(texts_to_segments(["不适用"]))
-        self.assertIn("不适用说明缺少理由", titles(issues, TEMPLATE))
-
-    def test_not_applicable_with_reason_manual_check(self):
-        issues = run_rules(texts_to_segments(["资金要求不适用，因为本系统不涉及在线支付。"]))
-        self.assertIn("不适用内容需人工核对", titles(issues, MANUAL))
-        self.assertNotIn("不适用说明缺少理由", titles(issues, TEMPLATE))
-
-    def test_mapping_to_existing_section_satisfies(self):
-        """TPL-06 见第 4 节，第 4 节写有质量要求：不提示缺项。"""
-        issues = run_rules(
+    def test_markdown_and_list(self):
+        rows, outline = reading_view(
             texts_to_segments(
-                [
-                    "角色与权限见 TPL-06 见第 4 节",
-                    "## 4. 质量要求",
-                    "安全要求：登录必须校验身份。",
-                ]
+                ["# 标题", "## 段落", "- 第一项", "| 列一 | 列二 |", "|---|---|", "| 甲 | 乙 |"]
+            ),
+            [],
+        )
+        self.assertEqual(
+            [r["kind"] for r in rows], ["title", "title", "point", "cells", "divider", "cells"]
+        )
+        self.assertEqual(rows[-1]["parts"], ["甲", "乙"])
+        self.assertEqual(outline, [(1, "标题"), (2, "段落")])
+
+    def test_docx_styles(self):
+        doc = Document()
+        doc.add_heading("试验过程", level=1)
+        doc.add_paragraph("整理材料", style="List Bullet")
+        buf = BytesIO()
+        doc.save(buf)
+        segments = parse_document("试验.docx", buf.getvalue()).segments
+        rows, _ = reading_view(segments, [])
+        self.assertEqual([r["kind"] for r in rows], ["title", "point"])
+        self.assertEqual(rows[1]["location"], "第 2 段")
+
+
+class OfflineRulesTests(SimpleTestCase):
+    def inspect(self, *lines, sections=()):
+        return run_rules(texts_to_segments(lines), {"sections": sections})
+
+    def test_no_automatic_template(self):
+        for heading in ("需求规格说明书", "软件测试报告", "项目总结报告", "AI 智能体使用验证报告"):
+            self.assertEqual(
+                self.inspect(
+                    "# " + heading,
+                    "DR-R-01 已撤销，若未布置填写“不适用”。",
+                    "学生、读者、老师、教师。",
+                ),
+                [],
             )
+
+    def test_spelling_grouped_and_location_retained(self):
+        found = self.inspect("用户登陆后下载文挡。", "文挡已提交。")
+        self.assertEqual(len(found), 2)
+        issue = next(i for i in found if "文档" in i["suggestion"])
+        self.assertEqual(issue["category"], "typo")
+        self.assertEqual([r["location"] for r in issue["evidence"]], ["第 1 行", "第 2 行"])
+        self.assertEqual(self.inspect("用户登录系统后提交文档。"), [])
+
+    def test_logic_and_context(self):
+        for a, b in [
+            ("第三条必须成功。", "第三条申请必须拒绝。"),
+            ("学生可以删除记录。", "学生不得删除记录。"),
+            ("每人最多借两本书。", "每人至少借3本书。"),
+            ("文件大小不超过20 MB。", "文件大小不超过10 MB。"),
+        ]:
+            with self.subTest(a=a):
+                findings = self.inspect(a, b)
+                self.assertEqual([f["category"] for f in findings], ["conflict"])
+                self.assertEqual(len(findings[0]["evidence"]), 2)
+        self.assertEqual(self.inspect("学生可以删除记录。", "教师不得删除记录。"), [])
+        self.assertEqual(self.inspect("每人最多借两本书。", "每人至少借一本书。"), [])
+        self.assertEqual(self.inspect("文件大小不超过20 MB。", "文件大小不超过20 MB。"), [])
+
+    def test_limit_and_accepted_ordinal(self):
+        issues = self.inspect(
+            "每名学生最多可以预约两本图书。", "学生预约第三本图书时，系统应当允许预约。"
         )
-        self.assertNotIn("缺少内容项：TPL-06", titles(issues, TEMPLATE))
-        self.assertNotIn("内容待补充：TPL-06", titles(issues, TEMPLATE))
+        self.assertEqual([i["category"] for i in issues], ["conflict"])
+        self.assertEqual(len(issues[0]["evidence"]), 2)
 
-    def test_mapping_requires_body_at_exact_target(self):
-        for mapping in ("TPL-06 见第4节", "TPL-06 见第 4 节"):
-            for lines, missing in [
-                (["## 4. 性能约束", "两秒内完成"], False),
-                (["## 4. 性能约束", "## 6. 其他", "两秒内完成"], True),
-                (["## 6. 性能约束", "两秒内完成"], True),
-                (["## 40. 性能约束", "两秒内完成"], True),
-            ]:
-                with self.subTest(mapping=mapping, lines=lines):
-                    issues = run_rules(texts_to_segments([mapping, *lines]))
-                    self.assertEqual(any(i["template_ref"] == "TPL-06" for i in issues), missing)
-
-    def test_template_id_heading(self):
-        issues = run_rules(texts_to_segments(["# TPL-06", "延迟低于两秒"]))
-        self.assertFalse(any(i["template_ref"] == "TPL-06" for i in issues))
-
-    def test_heading_with_content_satisfies(self):
-        issues = run_rules(texts_to_segments(["## 6. 质量要求", "可用性要求：页面 3 秒内可操作。"]))
-        self.assertNotIn("缺少内容项：TPL-06", titles(issues, TEMPLATE))
-        self.assertNotIn("内容待补充：TPL-06", titles(issues, TEMPLATE))
-
-
-class VagueWordRuleTests(SimpleTestCase):
-    def test_each_word_triggers(self):
-        issues = run_rules(texts_to_segments(["系统应尽快返回结果。"]))
-        self.assertIn("模糊表述：“尽快”", titles(issues, VAGUE))
-        issues = run_rules(texts_to_segments(["响应适当即可", "及时返回", "界面友好"]))
-        vague = titles(issues, VAGUE)
-        self.assertIn("模糊表述：“适当”", vague)
-        self.assertIn("模糊表述：“及时”", vague)
-        self.assertIn("模糊表述：“友好”", vague)
-
-    def test_plain_sentence_not_triggered(self):
-        issues = run_rules(texts_to_segments(["提交成功后显示版本号。"]))
-        self.assertEqual(titles(issues, VAGUE), [])
-
-
-class AcceptanceRuleTests(SimpleTestCase):
-    def test_requirement_without_acceptance(self):
-        issues = run_rules(texts_to_segments(["R-01 用户可以提交申请"]))
-        self.assertIn("需求 R-01 缺少验收条件", titles(issues, ACCEPTANCE))
-
-    def test_same_line_acceptance_satisfies(self):
-        issues = run_rules(texts_to_segments(["R-01 用户可以提交申请，验收：提交后显示申请编号"]))
-        self.assertEqual(titles(issues, ACCEPTANCE), [])
-
-    def test_related_acceptance_by_id_satisfies(self):
-        issues = run_rules(
-            texts_to_segments(["R-01 用户可以提交申请", "R-01 验收：提交后显示申请编号"])
+    def test_correct_phrases(self):
+        self.assertEqual(
+            self.inspect("以经核验的第三方回执为依据。", "的的确确是这个目的的体现。"), []
         )
-        self.assertEqual(titles(issues, ACCEPTANCE), [])
 
-    def test_exact_identifier_and_empty_acceptance(self):
-        for other in ("R-010", "DR-R-01"):
-            for marker in ("验收：", "验收标准：", "验收条件：  。"):
-                issues = run_rules(texts_to_segments([f"R-01 {marker}", f"{other} 验收：可见编号"]))
-                self.assertEqual(list(titles(issues, ACCEPTANCE)), ["需求 R-01 缺少验收条件"])
+    def test_empty_missing_and_valid(self):
+        sections = ["目标", "方法", "结论"]
+        findings = self.inspect("## 1. 目标", "文本", "## 2. 方法", sections=sections)
+        self.assertEqual([i["category"] for i in findings], ["template", "content"])
+        self.assertIn("结论", findings[0]["explanation"])
+        self.assertEqual(findings[1]["evidence"][0]["index"], 3)
+        self.assertEqual(
+            self.inspect(
+                "目标", "明确范围", "## 方法", "说明", "第三章 结论", "正文", sections=sections
+            ),
+            [],
+        )
 
-    def test_other_requirement_does_not_offset(self):
-        """不能拿 R-02 的依据抵消 R-01。"""
-        issues = run_rules(texts_to_segments(["R-01 用户可以提交申请", "R-02 验收：返回成功提示"]))
-        self.assertIn("需求 R-01 缺少验收条件", titles(issues, ACCEPTANCE))
-        self.assertNotIn("需求 R-02 缺少验收条件", titles(issues, ACCEPTANCE))
+    def test_numbered_list_counts_as_body(self):
+        self.assertEqual(self.inspect("## 操作", "1. 选书", "2. 确认", sections=["操作"]), [])
 
-
-class TermRuleTests(SimpleTestCase):
-    def test_pair_appears_together(self):
-        issues = run_rules(texts_to_segments(["学生提交申请", "读者查看进度"]))
-        term = titles(issues, TERM)
-        self.assertIn("术语不一致：“学生”/“读者”", term)
-        found = [i for i in issues if i["category"] == TERM][0]
-        self.assertEqual(len(found["evidence"]), 2)
-
-    def test_teacher_pair(self):
-        issues = run_rules(texts_to_segments(["教师审核", "老师复核"]))
-        self.assertIn("术语不一致：“教师”/“老师”", titles(issues, TERM))
-
-    def test_single_term_not_triggered(self):
-        self.assertEqual(titles(run_rules(texts_to_segments(["学生提交申请"])), TERM), [])
-        self.assertEqual(titles(run_rules(texts_to_segments(["教师审核"])), TERM), [])
-
-
-class ManualRuleTests(SimpleTestCase):
-    def test_unnumbered_requirement_flagged(self):
-        issues = run_rules(texts_to_segments(["需要支持上传 PDF 文件。"]))
-        self.assertIn("未编号需求需人工核对", titles(issues, MANUAL))
-
-    def test_numbered_requirement_not_manual(self):
-        issues = run_rules(texts_to_segments(["R-01 用户可以提交申请"]))
-        self.assertNotIn("未编号需求需人工核对", titles(issues, MANUAL))
+    def test_mismatch_is_one_note_and_does_not_disable_proofreading(self):
+        issues = self.inspect("# 周报", "提交文挡。", sections=["阶段", "发现", "计划"])
+        self.assertEqual([i["category"] for i in issues], ["typo", "template"])
+        self.assertFalse(issues[1]["evidence"])

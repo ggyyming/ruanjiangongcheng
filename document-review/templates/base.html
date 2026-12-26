@@ -18,7 +18,7 @@
         {% if user.is_authenticated %}
         <nav aria-label="主导航">
             {% if user.role != "admin" %}<a href="{% url 'class-list' %}" {% block classroom_nav %}aria-current="page"{% endblock %}><svg><use href="#grid"/></svg>我的教学班</a>{% endif %}
-            {% if not is_impersonating %}{% if is_console_admin or user.role == "teacher" %}<a href="{% url 'reviews:standards' %}" {% block standards_nav %}{% endblock %}>审查标准</a>{% endif %}{% endif %}
+            {% if not is_impersonating %}{% if is_console_admin or user.role == "teacher" %}<a href="{% url 'reviews:standards' %}" {% block standards_nav %}{% endblock %}>审查模板</a>{% endif %}{% endif %}
             {% if is_console_admin %}<a href="{% url 'test_console:index' %}" {% block console_nav %}{% endblock %}><svg><use href="#settings"/></svg>测试控制台</a>{% endif %}
         </nav>
         <div class="account">

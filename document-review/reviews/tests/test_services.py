@@ -34,27 +34,23 @@ class ReviewRunTests(TestCase):
         self.version = make_version(
             self.work,
             1,
-            texts_to_segments(["# 需求规格说明书", "## 6. 质量要求", "安全要求：登录校验。"]),
+            texts_to_segments(["# 需求规格说明书", "## 6. 质量要求", "安全要求：登陆系统。"]),
         )
 
     def test_start_review_completes_and_publishes_issues(self):
         start_review(version_id=self.version.id)
         task = ReviewTask.objects.get(version=self.version)
         self.assertEqual(task.status, ReviewTask.Status.COMPLETED)
-        self.assertEqual(task.template_id, "TPL-COURSE-01")
-        self.assertEqual(task.template_version, "v2.0")
-        # 其余七个章节缺项
-        missing = Issue.objects.filter(
-            task=task, category=Issue.Category.TEMPLATE, title__startswith="缺少内容项"
-        )
-        self.assertEqual(missing.count(), 7)
+        self.assertEqual(task.template_id, "general")
+        self.assertEqual(task.template_version, "v3.0")
+        self.assertEqual(task.issues.get().category, Issue.Category.TYPO)
         self.assertEqual(ReviewRun.objects.filter(task=task).count(), 1)
 
     def test_start_review_idempotent_after_success(self):
         start_review(version_id=self.version.id)
         start_review(version_id=self.version.id)
         task = ReviewTask.objects.get(version=self.version)
-        self.assertEqual(Issue.objects.filter(task=task).count(), 7)
+        self.assertEqual(Issue.objects.filter(task=task).count(), 1)
         self.assertEqual(ReviewRun.objects.filter(task=task).count(), 1)
 
     def test_failure_keeps_record_and_no_partial_issues(self):
@@ -217,7 +213,7 @@ class ReviewSummaryTests(TestCase):
         start_review(version_id=v2.id)
         v2_task = ReviewTask.objects.get(version=v2)
         Issue.objects.create(
-            task=v2_task, category=Issue.Category.VAGUE, title="新候选", evidence=[]
+            task=v2_task, category=Issue.Category.TYPO, title="新候选", evidence=[]
         )
         summary = review_summary(self.work.id)
         self.assertEqual(summary["version_id"], v2.id)
@@ -239,10 +235,10 @@ class DecisionAndResolutionTests(TestCase):
         self.other_teacher = make_teacher("other-teacher")
         self.teaching_class = make_class(self.teacher)
         self.work = make_work(self.teaching_class)
-        self.v1 = make_version(self.work, 1, texts_to_segments(["系统应尽快返回结果。"]))
+        self.v1 = make_version(self.work, 1, texts_to_segments(["系统应提交文挡。"]))
         start_review(version_id=self.v1.id)
         task = ReviewTask.objects.get(version=self.v1)
-        self.issue = Issue.objects.get(task=task, category=Issue.Category.VAGUE)
+        self.issue = Issue.objects.get(task=task, category=Issue.Category.TYPO)
 
     def test_decide_requires_reason_and_valid_choice(self):
         with patch("test_console.api.can_review", return_value=True):
@@ -255,7 +251,7 @@ class DecisionAndResolutionTests(TestCase):
                     user=self.teacher, issue_id=self.issue.id, decision="bad", reason="理由"
                 )
             decide_issue(
-                user=self.teacher, issue_id=self.issue.id, decision="confirm", reason="确实模糊"
+                user=self.teacher, issue_id=self.issue.id, decision="confirm", reason="确实误写"
             )
         decision = self.issue.latest_decision
         self.assertEqual(decision.decision, Decision.Choice.CONFIRM)
@@ -365,14 +361,14 @@ class WorkIsolationTests(TestCase):
         self.work_b = make_work(self.teaching_class, group_name="乙组")
         for work in (self.work_a, self.work_b):
             version = make_version(
-                work, 1, texts_to_segments(["# 需求规格说明书", "系统应尽快返回结果。"])
+                work, 1, texts_to_segments(["# 需求规格说明书", "系统应提交文挡。"])
             )
             start_review(version_id=version.id)
         self.issue_a = Issue.objects.get(
-            task__version__work=self.work_a, category=Issue.Category.VAGUE
+            task__version__work=self.work_a, category=Issue.Category.TYPO
         )
         self.issue_b = Issue.objects.get(
-            task__version__work=self.work_b, category=Issue.Category.VAGUE
+            task__version__work=self.work_b, category=Issue.Category.TYPO
         )
         self.assertEqual(self.issue_a.title, self.issue_b.title)
 
@@ -406,5 +402,5 @@ class WorkIsolationTests(TestCase):
             )
         summary_a = review_summary(self.work_a.id)
         summary_b = review_summary(self.work_b.id)
-        self.assertEqual(summary_a["pending_count"], 9)  # 十个候选减去已驳回的模糊项
-        self.assertEqual(summary_b["pending_count"], 10)
+        self.assertEqual(summary_a["pending_count"], 0)
+        self.assertEqual(summary_b["pending_count"], 1)

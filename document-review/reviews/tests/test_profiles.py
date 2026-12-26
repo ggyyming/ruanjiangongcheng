@@ -1,83 +1,16 @@
 from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import SimpleTestCase, TestCase
+from django.test import TestCase
 from django.urls import reverse
 
 from classroom.models import User, Work
 from reviews.models import Decision, Issue, Standard
 from reviews.profiles import profile
-from reviews.rules import run_rules
 from reviews.services import review_summary, start_review
 from submissions.tests.helpers import TempStorageMixin, build_classroom
 
 from .factories import make_version, texts_to_segments
-
-
-class ProfileChecks(SimpleTestCase):
-    def inspect(self, lines):
-        segments = texts_to_segments(lines)
-        spec = profile(segments)
-        return spec["key"], run_rules(segments, spec)
-
-    def test_report_citations_are_not_requirements(self):
-        key, issues = self.inspect(
-            [
-                "# 双主题 AI 智能体使用验证报告",
-                "## B.1 基本信息与工具使用",
-                "- 小组编号：",
-                "- 成员名单：",
-                "## B.2 关键任务与人机交互记录",
-                "引用 DR-R-01，DR-R-08 已撤销，教师与老师。",
-                "## B.3 智能体任务约束与执行记录",
-                "若未布置，填写“不适用”。",
-                "## B.4 证据索引",
-                "E-01 摘录",
-            ]
-        )
-        self.assertEqual(key, "ai")
-        self.assertEqual([i["title"] for i in issues], ["基本信息未填写"])
-        self.assertEqual(len(issues[0]["evidence"]), 2)
-        self.assertTrue(issues[0]["suggestion"])
-
-    def test_general_and_conflict(self):
-        key, issues = self.inspect(
-            [
-                "# 交接清单",
-                "参见需求规格说明书。",
-                "第三条申请必须拒绝。",
-                "第三条必须成功。",
-                "尽快",
-                "尽快",
-            ]
-        )
-        self.assertEqual(key, "general")
-        self.assertEqual([i["category"] for i in issues], ["conflict", "vague"])
-        self.assertEqual([len(i["evidence"]) for i in issues], [2, 2])
-
-    def test_sections_and_table_mapping(self):
-        for name, key in [
-            ("需求分析质量验证报告", "quality"),
-            ("软件设计说明书", "design"),
-            ("测试报告", "test"),
-            ("项目总结报告", "summary"),
-        ]:
-            self.assertEqual(self.inspect([name])[0], key)
-        key, issues = self.inspect(
-            [
-                "# 需求规格说明书",
-                "### 3.2 性能",
-                "时间限制",
-                "| TPL-06 质量 | 3.2 |",
-                "| TPL-07 验收 | 3.20 |",
-                "DR-R-01 已撤销",
-                "引用 DR-R-02",
-            ]
-        )
-        self.assertEqual(key, "srs")
-        self.assertNotIn("TPL-06", [i["template_ref"] for i in issues])
-        self.assertIn("TPL-07", [i["template_ref"] for i in issues])
-        self.assertFalse(any(i["category"] == "acceptance" for i in issues))
 
 
 class StandardFlow(TempStorageMixin, TestCase):
@@ -99,7 +32,7 @@ class StandardFlow(TempStorageMixin, TestCase):
         self.assertEqual(self.client.post(self.url, {"retire": item.pk}).status_code, 404)
         self.client.force_login(self.env.student)
         self.assertEqual(self.client.post(self.url, self.form).status_code, 403)
-        self.assertContains(self.client.get(self.upload), "本班 · 验收说明")
+        self.assertNotContains(self.client.get(self.upload), 'name="standard"')
         admin = User.objects.create(username="root", role="admin")
         self.client.force_login(admin)
         with self.settings(TEST_CONSOLE_ENABLED=True, TEST_CONSOLE_ADMIN_IDS=[admin.pk]):
@@ -117,54 +50,85 @@ class StandardFlow(TempStorageMixin, TestCase):
         self.assertFalse(Standard.objects.exists())
 
     def test_scope_and_frozen_sections(self):
-        item = Standard.objects.create(
+        other = Standard.objects.create(
             author=self.env.other_teacher,
             course=self.env.other_class,
             name="他班",
             sections=["材料"],
         )
+
+        def assign(course, key):
+            return self.client.post(self.url, {"default_course": course.pk, "standard": key})
+
+        course = self.env.teaching_class
+        self.assertEqual(assign(course, f"custom-{other.pk}").status_code, 403)
+        self.assertEqual(assign(self.env.other_class, "general").status_code, 404)
+        item = Standard.objects.create(
+            author=self.env.teacher, course=course, name="本班", sections=["范围"]
+        )
+        self.assertEqual(assign(course, f"custom-{item.pk}").status_code, 302)
         self.client.force_login(self.env.student)
 
-        def upload():
+        def upload(**kwargs):
             return self.client.post(
-                self.upload,
-                {"file": SimpleUploadedFile("a.md", b"hello"), "standard": f"custom-{item.pk}"},
+                self.upload, {"file": SimpleUploadedFile("a.md", b"hello"), **kwargs}
             )
 
-        self.assertContains(upload(), "不可用")
+        for key in ("general", f"custom-{other.pk}", f"custom-{item.pk}"):
+            self.assertContains(upload(standard=key), "模板由负责教师设置")
         self.assertFalse(Work.objects.exists())
-        item = Standard.objects.create(
-            author=self.env.teacher, course=self.env.teaching_class, name="本班", sections=["范围"]
-        )
         with self.captureOnCommitCallbacks(execute=True):
             self.assertEqual(upload().status_code, 302)
         self.client.force_login(self.env.teacher)
         self.client.post(self.url, {"retire": item.pk})
-        self.client.force_login(self.env.student)
-        self.assertContains(upload(), "不可用")
+        self.assertEqual(profile(course)["key"], "general")
         self.assertEqual(Issue.objects.get().task.profile["sections"], ["范围"])
 
+    def test_publish_as_default(self):
+        course = self.env.teaching_class
+        self.client.post(self.url, self.form | {"course": course.pk, "make_default": "on"})
+        self.assertEqual(profile(course)["sections"], ["验证结果", "操作步骤"])
+        self.assertEqual(profile(self.env.other_class)["key"], "general")
+
+    def test_public_template_default(self):
+        item = Standard.objects.create(author=self.env.teacher, name="公共", sections=["记录"])
+        course = self.env.teaching_class
+        response = self.client.post(
+            self.url, {"default_course": course.pk, "standard": f"custom-{item.pk}"}, follow=True
+        )
+        self.assertContains(response, "公共 · 公共")
+        self.assertEqual(profile(course)["sections"], ["记录"])
+        self.client.post(self.url, {"default_course": course.pk, "standard": "general"})
+        self.assertEqual(profile(course)["sections"], [])
+
+    def test_no_external_endpoint(self):
+        self.assertEqual(self.client.get("/ai-review/works/1/").status_code, 404)
+        self.assertEqual(self.client.post("/ai-review/works/1/").status_code, 404)
+
     def test_archive_and_decision_lock(self):
+        item = Standard.objects.create(
+            author=self.env.teacher,
+            course=self.env.teaching_class,
+            name="自定",
+            sections=["架构设计", "需求"],
+        )
+        key = f"custom-{item.pk}"
         v = make_version(
             Work.objects.create(group=self.env.group, title="示例"),
             1,
-            texts_to_segments(["尽快提交"]),
+            texts_to_segments(["请提交文挡"]),
         )
         start_review(v.pk)
         old = Issue.objects.get()
         url = reverse("reviews:change_standard", args=[v.pk])
         self.client.force_login(self.env.student)
-        self.assertEqual(self.client.post(url, {"standard": "design"}).status_code, 403)
+        self.assertEqual(self.client.post(url, {"standard": key}).status_code, 403)
         self.client.force_login(self.env.teacher)
         with patch("reviews.services.run_rules", side_effect=RuntimeError):
-            self.assertContains(
-                self.client.post(url, {"standard": "design"}, follow=True), "保留原结果"
-            )
+            self.assertContains(self.client.post(url, {"standard": key}, follow=True), "保留原结果")
         self.assertEqual(review_summary(v.work_id)["pending_count"], 1)
-        self.assertContains(
-            self.client.post(url, {"standard": "design"}, follow=True), "历史候选（1）"
-        )
-        self.assertEqual(review_summary(v.work_id)["pending_count"], 4)
+        self.assertContains(self.client.post(url, {"standard": key}, follow=True), "历史候选（1）")
+        self.assertEqual(review_summary(v.work_id)["pending_count"], 2)
 
         def decide(i):
             self.client.post(
@@ -180,4 +144,4 @@ class StandardFlow(TempStorageMixin, TestCase):
         self.assertEqual(v.review_task.runs.count(), 2)
         report = self.client.get(reverse("reviews:detail", args=[v.pk]), {"export": "txt"})
         self.assertContains(report, "架构设计")
-        self.assertNotContains(report, "尽快提交")
+        self.assertContains(report, "请提交文挡")

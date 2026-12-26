@@ -8,7 +8,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from classroom.models import StudyGroup, User, Work
 from reviews import services as review_services
-from reviews.profiles import choices
+from reviews.profiles import profile
 from test_console import api as console_api
 
 from .models import DocumentVersion
@@ -53,7 +53,7 @@ def _upload_context(group, error=None):
         "group": group,
         "work": _work_for(group),
         "error": error,
-        "standards": choices(group.teaching_class),
+        "profile": profile(group.teaching_class),
     }
 
 

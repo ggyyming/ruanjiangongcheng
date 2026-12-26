@@ -147,15 +147,46 @@ code { font-family:Consolas,monospace; background:#f3f5fa; padding:6px 10px; bor
 .segment:target { background:#fff4d5; box-shadow:inset 3px 0 #dd921d; border-radius:4px }
 
 /* 规则审查 */
-.review-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:22px; align-items:start }
-.source { position:sticky; top:16px; padding:18px 10px 10px }
-.source .row { padding:0 12px 15px; border-bottom:1px solid var(--line); font-size:14px }
-.source-scroll { max-height:calc(100vh - 122px); overflow:auto; overscroll-behavior:contain }
-.source-scroll p { white-space:pre-wrap; padding:11px 14px; line-height:1.75; border-radius:7px }
-.source-scroll small { display:block; font-size:12px; margin-bottom:3px }
-.source-scroll .linked { background:#f7f7ff; box-shadow:inset 3px 0 #bcb5f5 }
-.source-scroll p:target,.source-scroll p.selected { background:#fff4d5; box-shadow:inset 3px 0 #dd921d }
-.source-scroll a { margin-left:12px }
+.reading-page main.wrap { padding-top:24px }
+.reading-page .page-head { margin-bottom:18px }
+.reading-page .back { margin-bottom:10px }
+.panel.review-summary { padding:16px 21px }
+.review-options { display:flex; gap:10px 24px; flex-wrap:wrap; align-items:center }
+.review-options > * { min-width:0 }
+.review-options details[open],.review-options .notice { flex-basis:100% }
+.class-defaults { margin-bottom:24px }
+.review-layout { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(355px,1fr); gap:18px; align-items:start }
+.review-layout.reading-only { grid-template-columns:minmax(0,1fr) }
+.reading-only:has(#expand-reader:not([hidden])) .results,.reading-only .reader-line small a + a { display:none }
+.source { position:sticky; top:12px; padding:16px 8px 10px; min-width:0 }
+.source .row { padding:0 12px 14px; border-bottom:1px solid var(--line); font-size:14px }
+.source .actions { max-width:100%; flex:1; justify-content:flex-end; min-width:min(100%,220px); gap:8px }
+#reader-index { font-size:13px; width:min(200px,100%); padding:7px }
+.source-scroll { height:calc(100dvh - 120px); min-height:320px; overflow:auto; scrollbar-gutter:stable; padding:12px clamp(4px,1vw,20px) 52px }
+.reader-line { display:grid; grid-template-columns:66px minmax(0,1fr); align-items:baseline; gap:12px; padding:8px 12px; border-radius:6px; max-width:900px; margin-inline:auto }
+.reader-line small { font-size:12px; line-height:1.6 }
+.reader-line small a:first-child { color:var(--muted); font-weight:400 }
+.reader-line small a + a { display:block; margin-top:4px }
+.reader-content p,.reader-content span { white-space:pre-wrap }
+.reader-content { line-height:1.95; font-size:16px; color:#263552 }
+.reader-content p + p { margin-top:.75em }
+.kind-title { padding-top:24px; padding-bottom:12px }
+.kind-title h3 { color:var(--ink); font-size:19px }
+.kind-title:first-child { padding-top:10px }
+.kind-title:first-child h3 { font-size:23px }
+.kind-point .reader-content { padding-left:14px; border-left:3px solid #d8d6fb }
+.kind-cells { padding-block:3px }
+.kind-cells .reader-content { display:grid; grid-template-columns:minmax(85px,25%) 1fr; font-size:14px; background:#f7f8fc; border-radius:6px; line-height:1.75 }
+.kind-cells span { padding:9px 12px; grid-column:2 }
+.kind-cells span:first-child { grid-column:1; font-weight:600; color:#465276 }
+.kind-cells span:nth-child(n+3) { border-top:1px solid var(--line) }
+.kind-divider { padding-block:0 }
+.kind-divider hr { border:0; border-top:1px solid var(--line) }
+.reader-line.linked { box-shadow:inset 3px 0 #bcb5f5 }
+.reader-line:target,.reader-line.selected { background:#fff4d5; box-shadow:inset 3px 0 #dd921d }
+.reader-line.selected .reader-content { background:transparent }
+.results { min-width:0 }
+.results .issue { padding:18px }
 .issue:target,.issue.selected { border-color:#938be7; box-shadow:0 0 0 3px #655ae918 }
 .issue .advice { font-size:14px; color:#256455; background:#f1faf7; padding:12px 15px; border-radius:9px }
 .issue details { border-top:1px solid var(--line); padding-top:12px }
@@ -213,7 +244,15 @@ code { font-family:Consolas,monospace; background:#f3f5fa; padding:6px 10px; bor
     .mobile-list .actions { flex-wrap:wrap; gap:8px }
     .columns,.review-layout { grid-template-columns:minmax(0,1fr) }
     .source { position:static }
-    .source-scroll { max-height:32vh }
+    .source-scroll { height:52dvh; min-height:260px }
+    .reading-only .source-scroll { height:72dvh }
+    .reader-line { display:block; padding:7px 8px }
+    .reader-line small a + a { display:inline; margin-left:12px }
+    .kind-cells .reader-content { display:block }
+    .kind-cells span { display:block }
+    .source .actions { justify-content:flex-start }
+    .panel.source { padding-inline:5px }
+    #reader-index { width:min(152px,100%) }
     .panel { padding:20px }
     h1 { font-size:24px }
     .segment { grid-template-columns:100%; gap:5px }

@@ -22,6 +22,13 @@ class Standard(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class ClassTemplate(models.Model):
+    """未配置时只执行离线通用检查。"""
+
+    course = models.OneToOneField("classroom.TeachingClass", on_delete=models.CASCADE)
+    standard = models.ForeignKey(Standard, on_delete=models.CASCADE)
+
+
 class ReviewTask(models.Model):
     class Status(models.TextChoices):
         PENDING = "pending", "待执行"
@@ -72,6 +79,7 @@ class ReviewRun(models.Model):
 
 class Issue(models.Model):
     class Category(models.TextChoices):
+        TYPO = "typo", "疑似错别字"
         CONTENT = "content", "内容缺失"
         CONFLICT = "conflict", "逻辑冲突"
         TRACE = "trace", "证据核对"

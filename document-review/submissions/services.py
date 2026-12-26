@@ -1,7 +1,6 @@
 import logging
 from pathlib import PurePosixPath
 
-from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.db import transaction
 from django.db.models import Max
@@ -58,11 +57,9 @@ def submit_version(user, group, raw_name, data, *, request=None):
             if not is_member or not console_api.can_submit(user, locked_group):
                 raise SubmissionNotAllowed
 
-            choice = request.POST.get("standard", "auto") if request is not None else "auto"
-            try:
-                spec = profile(parsed.segments, choice, locked_group.teaching_class)
-            except ValidationError as exc:
-                raise InvalidSubmission(exc.messages[0]) from exc
+            if request is not None and "standard" in request.POST:
+                raise InvalidSubmission("审查模板由负责教师设置，请刷新页面后重新提交。")
+            spec = profile(locked_group.teaching_class)
             work = Work.objects.select_for_update().filter(group_id=locked_group.pk).first()
             if work is None:
                 work = Work.objects.create(
