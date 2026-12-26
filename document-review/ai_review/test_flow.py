@@ -46,7 +46,7 @@ class TeacherReviewTests(TestCase):
         self.assertContains(result, "本次没有返回候选")
         self.assertContains(result, "返回标识 flash")
         self.assertEqual(self.client.post(self.url, form).status_code, 400)
-        self.send.assert_called_once_with(self.version.segments, "test-key")
+        self.send.assert_called_once_with(self.version.segments, "test-key", "general")
         self.assertEqual(Review.objects.get().teacher, self.teacher)
 
     def test_confirmation_bound_to_version(self):
@@ -76,7 +76,7 @@ class TeacherReviewTests(TestCase):
         with patch.dict(os.environ, DEEPSEEK_REVIEW_ENABLED="0"):
             self.assertEqual(self.client.post(self.url, form).status_code, 400)
         create_test_version(
-            self.version.work, 2, [{"index": 1, "text": "a" * 60_001, "location": "第 1 行"}]
+            self.version.work, 2, [{"index": 1, "text": "a" * 120_001, "location": "第 1 行"}]
         )
         self.assertContains(self.client.get(self.url), "未发送")
         self.send.assert_not_called()

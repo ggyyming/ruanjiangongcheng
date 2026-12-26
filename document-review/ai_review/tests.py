@@ -30,7 +30,7 @@ class DeepSeekTests(SimpleTestCase):
     def test_request_and_verified_evidence(self):
         missing = dict(self.issue, category="章节缺项", template="TPL-06", evidence=[])
         self.reply(json.dumps({"issues": [self.issue, missing]}))
-        model, issues = deepseek.review(self.segments, "test-key")
+        model, issues = deepseek.review(self.segments, "test-key", "srs")
         self.assertEqual(model, "returned-model")
         self.assertEqual(issues[0]["evidence"][0]["location"], "第 1 行")
         self.assertEqual(issues[1]["template"], "TPL-06")
@@ -46,7 +46,7 @@ class DeepSeekTests(SimpleTestCase):
         )
 
     def test_reject_before_sending(self):
-        for text in (" ", "中" * 20_000):
+        for text in (" ", "中" * 40_000):
             with self.assertRaises(deepseek.ReviewError):
                 deepseek.review([{"index": 1, "text": text}], "test-key")
         with self.assertRaises(deepseek.ReviewError):
@@ -68,6 +68,7 @@ class DeepSeekTests(SimpleTestCase):
     def test_bad_evidence_rejects_whole_result(self):
         for change in [
             {"category": "其他"},
+            {"category": "逻辑冲突"},
             {"evidence": [{"index": 2, "quote": "尽快"}]},
             {"evidence": [{"index": 1, "quote": "虚构"}]},
             {"category": "章节缺项", "template": "TPL-09", "evidence": []},
@@ -85,3 +86,19 @@ class DeepSeekTests(SimpleTestCase):
                 deepseek.review(self.segments, "test-key")
         self.reply(empty)
         self.assertEqual(deepseek.review(self.segments, "test-key")[1], [])
+
+    def test_limit_includes_serialized_structure(self):
+        segments = [{"index": 1, "text": "a"}]
+        segments[0]["text"] += "a" * (120000 - len(deepseek.serialize(segments).encode()))
+        self.assertEqual(len(deepseek.prepare(segments).encode()), 120000)
+        segments[0]["text"] += "a"
+        with self.assertRaises(deepseek.ReviewError):
+            deepseek.prepare(segments)
+
+    def test_report_template_and_duplicate_evidence(self):
+        missing = dict(self.issue, category="章节缺项", template="B.2", evidence=[])
+        self.reply(json.dumps({"issues": [missing, missing]}))
+        self.assertEqual(len(deepseek.review(self.segments, "key", "ai")[1]), 1)
+        with self.assertRaises(deepseek.ReviewError):
+            deepseek.review(self.segments, "key", "custom-12")
+        self.assertNotIn("custom-12", self.conn.request.call_args.kwargs["body"].decode())

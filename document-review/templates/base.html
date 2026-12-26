@@ -4,7 +4,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>{% block title %}需求文档智能审查{% endblock %}</title>
+    <title>{% block title %}智能文档审查{% endblock %}</title>
     <link rel="icon" href="{% static 'review/mark.svg' %}">
     <link rel="stylesheet" href="{% static 'review/app.css' %}">
     <script defer src="{% static 'review/app.js' %}"></script>
@@ -14,12 +14,12 @@
 {% block header %}
 <header class="topbar">
     <div class="wrap bar">
-        <a class="brand" href="{% url 'class-list' %}"><img src="{% static 'review/mark.svg' %}" width="36" height="36" alt="">需求文档智能审查</a>
+        <a class="brand" href="{% url 'class-list' %}"><img src="{% static 'review/mark.svg' %}" width="36" height="36" alt="">智能文档审查</a>
         {% if user.is_authenticated %}
         <nav aria-label="主导航">
             {% if user.role != "admin" %}<a href="{% url 'class-list' %}" {% block classroom_nav %}aria-current="page"{% endblock %}><svg><use href="#grid"/></svg>我的教学班</a>{% endif %}
+            {% if not is_impersonating %}{% if is_console_admin or user.role == "teacher" %}<a href="{% url 'reviews:standards' %}" {% block standards_nav %}{% endblock %}>审查标准</a>{% endif %}{% endif %}
             {% if is_console_admin %}<a href="{% url 'test_console:index' %}" {% block console_nav %}{% endblock %}><svg><use href="#settings"/></svg>测试控制台</a>{% endif %}
-            <a href="{% url 'submissions:library' %}" {% block library_nav %}{% endblock %}><svg><use href="#library"/></svg>测试文档库</a>
         </nav>
         <div class="account">
             <span class="avatar" aria-hidden="true">{{ user.username|first|upper }}</span>

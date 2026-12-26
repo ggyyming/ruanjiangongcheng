@@ -35,26 +35,6 @@ if (file) {
     });
 }
 
-const search = document.querySelector("[data-filter]");
-if (search) {
-    search.closest("label").hidden = false;
-    const sections = document.querySelectorAll("[data-section]");
-    search.addEventListener("input", () => {
-        let total = 0;
-        const term = search.value.trim().toLowerCase();
-        for (const section of sections) {
-            let matches = 0;
-            for (const item of section.querySelectorAll("[data-item]")) {
-                item.hidden = !item.textContent.toLowerCase().includes(term);
-                if (!item.hidden) matches++;
-            }
-            section.hidden = matches === 0;
-            total += matches;
-        }
-        document.getElementById("no-matches").hidden = total > 0;
-    });
-}
-
 // 窄屏按记录纵向展示，字段名复用表头。没有脚本时保留可横向滚动的表格。
 for (const table of document.querySelectorAll(".table-scroll table")) {
     if (!table.tHead || table.tHead.rows[0].cells.length < 4) continue;
@@ -65,4 +45,59 @@ for (const table of document.querySelectorAll(".table-scroll table")) {
         }
     }
     table.classList.add("mobile-list");
+}
+
+// 原文与候选互相定位。链接仍可在禁用脚本时跳转。
+const filters = document.querySelector(".filters");
+if (filters) {
+    const cards = Array.from(document.querySelectorAll(".issue"));
+    const controls = Array.from(filters.querySelectorAll("select"));
+    const source = document.querySelector(".source-scroll");
+    filters.hidden = false;
+    function focusEvidence(link, jump) {
+        document.querySelectorAll(".review-layout .selected").forEach(el => el.classList.remove("selected"));
+        if (!link) return;
+        const target = document.getElementById("source-" + link.dataset.ref);
+        if (!target) return;
+        target.classList.add("selected");
+        link.classList.add("selected");
+        link.closest(".issue").classList.add("selected");
+        source.scrollTop += target.getBoundingClientRect().top - source.getBoundingClientRect().top - source.clientHeight / 3;
+        if (jump && (source.getBoundingClientRect().bottom < 0 || source.getBoundingClientRect().top > innerHeight || matchMedia("(max-width:790px)").matches)) {
+            target.scrollIntoView({block:"center"});
+        }
+    }
+    function filterCards() {
+        let count = 0;
+        for (const card of cards) {
+            card.hidden = controls.some(c => c.value && c.value !== card.dataset[c.dataset.filter]);
+            if (!card.hidden) count++;
+        }
+        document.getElementById("visible-count").textContent = count + " 组";
+        document.getElementById("no-match").hidden = count > 0;
+        focusEvidence(document.querySelector(".issue:not([hidden]) [data-ref]"), false);
+    }
+    for (const link of document.querySelectorAll("[data-ref]")) {
+        const target = document.getElementById("source-" + link.dataset.ref);
+        if (!target) continue;
+        const card = link.closest(".issue");
+        target.classList.add("linked");
+        const back = document.createElement("a");
+        back.href = "#" + card.id;
+        back.textContent = card.querySelector("h2").textContent;
+        target.querySelector("small").append(back);
+        back.addEventListener("click", () => {
+            if (card.hidden) {
+                controls.forEach(c => c.value = "");
+                filterCards();
+            }
+            focusEvidence(link, false);
+        });
+        link.addEventListener("click", event => {
+            event.preventDefault();
+            focusEvidence(link, true);
+        });
+    }
+    filters.addEventListener("change", filterCards);
+    filterCards();
 }

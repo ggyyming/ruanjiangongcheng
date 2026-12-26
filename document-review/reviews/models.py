@@ -11,6 +11,17 @@ from django.conf import settings
 from django.db import models
 
 
+class Standard(models.Model):
+    """每次发布都是一个新版本。空班级代表公共标准。"""
+
+    course = models.ForeignKey("classroom.TeachingClass", on_delete=models.PROTECT, null=True)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    name = models.CharField(max_length=60)
+    sections = models.JSONField()
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class ReviewTask(models.Model):
     class Status(models.TextChoices):
         PENDING = "pending", "待执行"
@@ -27,6 +38,7 @@ class ReviewTask(models.Model):
     status = models.CharField(
         max_length=10, choices=Status.choices, default=Status.PENDING, verbose_name="执行状态"
     )
+    profile = models.JSONField(default=dict, blank=True)
     template_id = models.CharField("模板编号", max_length=50, default="TPL-COURSE-01")
     template_version = models.CharField("模板版本", max_length=20, default="v0.1")
     started_at = models.DateTimeField("开始时间", null=True, blank=True)
@@ -45,6 +57,7 @@ class ReviewRun(models.Model):
         COMPLETED = "completed", "已完成"
         FAILED = "failed", "失败"
 
+    profile = models.JSONField(default=dict, blank=True)
     task = models.ForeignKey(ReviewTask, on_delete=models.CASCADE, related_name="runs")
     status = models.CharField(max_length=10, choices=Status.choices, verbose_name="结果")
     started_at = models.DateTimeField("开始时间", auto_now_add=True)
@@ -59,6 +72,9 @@ class ReviewRun(models.Model):
 
 class Issue(models.Model):
     class Category(models.TextChoices):
+        CONTENT = "content", "内容缺失"
+        CONFLICT = "conflict", "逻辑冲突"
+        TRACE = "trace", "证据核对"
         TEMPLATE = "template", "章节缺项"
         VAGUE = "vague", "模糊表述"
         ACCEPTANCE = "acceptance", "验收条件缺失"
@@ -66,6 +82,15 @@ class Issue(models.Model):
         MANUAL = "manual", "人工核对"
 
     task = models.ForeignKey(ReviewTask, on_delete=models.CASCADE, related_name="issues")
+    archived_in = models.ForeignKey(
+        ReviewRun, null=True, related_name="previous_issues", on_delete=models.PROTECT
+    )
+    suggestion = models.CharField(max_length=500, blank=True)
+    priority = models.CharField(
+        max_length=8,
+        choices=[("high", "优先修改"), ("normal", "建议修改"), ("check", "待核实")],
+        default="normal",
+    )
     category = models.CharField(max_length=12, choices=Category.choices, verbose_name="类别")
     title = models.CharField("标题", max_length=160)
     explanation = models.CharField("解释", max_length=500, blank=True)

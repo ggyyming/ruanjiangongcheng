@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}工程测试控制台 · 需求文档智能审查{% endblock %}
+{% block title %}工程测试控制台 · 智能文档审查{% endblock %}
 {% block classroom_nav %}{% endblock %}
 {% block console_nav %}aria-current="page"{% endblock %}
 {% block content %}
 <div class="page-head row">
-<div><h1>工程测试控制台</h1><p>管理课程账号、班级分组和代操作身份。</p></div><a class="button secondary" href="{% url 'submissions:library' %}"><svg><use href="#library"/></svg>浏览测试文档库</a></div>
+<div><h1>工程测试控制台</h1><p>管理课程账号、班级分组和代操作身份。</p></div></div>
 
 {% if is_impersonating %}
 <div class="panel stack">

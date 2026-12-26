@@ -15,6 +15,8 @@
 </nav>
 <p><a href="{% url 'submissions:detail' version.pk %}">核对本版原文</a></p>
 {% endif %}
+{% if version %}<div class="file-card"><strong>正文与序号　{{ input_size }} / 120,000 字节</strong>
+<p>按 UTF-8 编码的 JSON 计算，不含固定指令。使用「{{ standard_name }}」进行语义核对。自定义标准仅在本机使用。</p></div>{% endif %}
 {% if blocked %}
 <p class="notice" role="status">{{ blocked }}</p>
 {% else %}

@@ -1,11 +1,13 @@
 {% extends "base.html" %}
+{% block title %}审查结果 · {{ version.original_name }}{% endblock %}
 {% block content %}
 <a class="back" href="{% url 'work-detail' work.pk %}"><svg><use href="#back"/></svg>{{ work.title }}</a>
 <div class="row page-head">
-    <div><h1>审查结果 · 版本 {{ version.number }}</h1><p>{{ work.group.teaching_class }}　/　{{ work.group.name }}</p></div>
+    <div><h1>审查结果 · 版本 {{ version.number }}</h1><p>{{ version.original_name }}　/　{{ work.group.name }}</p></div>
     <div class="actions">
         <a class="button secondary" href="{% url 'submissions:history' work.pk %}">版本历史</a>
-        <a class="button" href="{% url 'submissions:detail' version.pk %}"><svg><use href="#paper"/></svg>本版原文</a>
+        {% if status == "completed" %}<a class="button secondary" href="?export=txt">导出本地报告</a>{% endif %}
+        {% if can_review and not is_impersonating %}<a class="button" href="{% url 'ai_review:work' work.pk %}?version={{ version.number }}">DeepSeek 辅助审查</a>{% endif %}
     </div>
 </div>
 <div class="stack">
@@ -13,19 +15,41 @@
 <section class="panel tight">
 <div class="row">
     <div class="label-row"><strong>本地规则审查</strong><span class="tag {{ status }}">{{ status_label }}</span></div>
-    {% if task %}<small>模板　{{ task.template_id }}　{{ task.template_version }}</small>{% endif %}
+    {% if task %}<strong>{{ task.profile.name|default:task.template_id }} <small>{{ task.template_version }}</small></strong>{% endif %}
+    {% if status == "completed" %}<div class="label-row"><strong>{{ issues|length }} 组候选</strong>{% if high %}<span class="tag bad">{{ high }} 组优先修改</span>{% endif %}</div>{% endif %}
 </div>
+{% if version.no_text_pages %}<p class="notice">第 {{ version.no_text_pages|join:"、" }} 页没有可提取文字，图片内容未经审查。</p>{% endif %}
 {% if task.error_message %}<p role="alert">{{ task.error_message }}</p>{% endif %}
 {% if status == "failed" %}
 <form method="post" action="{% url 'reviews:retry' version.id %}">
   {% csrf_token %}<button type="submit">重新执行审查</button>
 </form>
 {% endif %}
+{% if task.profile %}<small>{{ task.profile.reason }}</small>
+{% if task.profile.sections %}<details><summary>本次核对的章节（{{ task.profile.sections|length }}）</summary><p>{{ task.profile.sections|join:" / " }}</p></details>{% endif %}{% elif task %}<p class="notice">本版使用旧需求模板。{% if standards %}可选择下方的自动识别重新审查，原结果留在执行记录中。{% endif %}</p>{% endif %}
+{% if standards %}
+<details {% if not task.profile %}open{% endif %}><summary>切换审查标准</summary>
+<form class="actions switch-standard" method="post" action="{% url 'reviews:change_standard' version.pk %}">{% csrf_token %}
+<select name="standard" aria-label="切换审查标准">{% for key,name in standards %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select>
+<button>按新标准重新审查</button><small>仅在本机执行，保留历史。已有复核决定后需提交新版。</small>
+</form></details>
+{% elif can_review and status == "completed" and not is_impersonating %}<small>已有复核决定，若需更换标准请提交新版。</small>{% endif %}
+{% if previous %}
+<details><summary>对照版本 {{ previous.number }} 的原文变化</summary>
+<p><a href="{% url 'submissions:detail' previous.pk %}">查看上一版全文</a> · 按提取文本对照，问题是否解决仍需人工确认。</p>
+{% if diff_limited %}<p>超过 3,000 个片段，请打开两版原文对照。</p>{% else %}<div class="changes">{% for line in changes %}<div class="{% if line.0 == '+' %}good{% elif line.0 == '-' %}bad{% endif %}">{{ line }}</div>{% empty %}两版提取的正文一致。{% endfor %}</div>{% endif %}
+</details>
+{% endif %}
 {% if runs %}
 <details><summary>执行记录（{{ runs|length }}）</summary><div class="table-scroll"><table>
-  <tr><th>结果</th><th>开始时间</th><th>结束时间</th><th>失败信息</th></tr>
+  <tr><th>标准与存档</th><th>结果</th><th>开始时间</th><th>结束时间</th><th>失败信息</th></tr>
   {% for run in runs %}
   <tr>
+    <td>{{ run.profile.name|default:"旧版需求模板" }}
+    {% if run.previous_issues.all %}<details><summary>历史候选（{{ run.previous_issues.all|length }}）</summary>
+    {% for prior in run.previous_issues.all %}<p><strong>{{ prior.title }}</strong> {{ prior.explanation }} {{ prior.suggestion }}</p>
+    {% for item in prior.evidence %}<a href="{% url 'submissions:detail' version.id %}#seg-{{ item.index }}">{{ item.location }}</a> {% endfor %}{% endfor %}</details>{% endif %}
+    </td>
     <td>{% if run.status == "completed" %}已完成{% else %}失败{% endif %}</td>
     <td>{{ run.started_at }}</td>
     <td>{{ run.finished_at|default:"—" }}</td>
@@ -38,29 +62,35 @@
 
 {% if status == "completed" %}
 <div class="review-layout">
-<aside class="panel outline">
-    <h2>审查候选（{{ issues|length }}）</h2>
-    {% for issue in issues %}
-    <a href="#issue-{{ issue.pk }}"><span>{{ forloop.counter|stringformat:"02d" }}</span>{{ issue.title }}</a>
-    {% endfor %}
+<aside class="panel source">
+    <div class="row"><h2>原文对照</h2><a href="{% url 'submissions:detail' version.id %}">查看全文 ↗</a></div>
+    <div class="source-scroll" tabindex="0" aria-label="文档原文">
+    {% for segment in version.segments %}<p id="source-{{ segment.index }}"><small>{{ segment.location }}</small>{{ segment.text }}</p>{% endfor %}
+    </div>
 </aside>
-<div class="stack">
+<div class="stack results">
+<div class="row"><h2>审查候选 <small id="visible-count" aria-live="polite">{{ issues|length }} 组</small></h2>
+{% if issues %}<div class="filters" hidden>
+<select aria-label="按优先级筛选" data-filter="priority"><option value="">全部优先级</option><option value="high">优先修改</option><option value="normal">建议修改</option><option value="check">待核实</option></select>
+<select aria-label="按类别筛选" data-filter="category"><option value="">全部类别</option>{% for key,label in categories.items %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+<select aria-label="按状态筛选" data-filter="state"><option value="">全部状态</option><option value="pending">待复核</option><option value="confirm">确认</option><option value="unverified">待核实</option><option value="reject">驳回</option><option value="resolved">已解决</option></select>
+</div>{% endif %}</div>
+<p class="panel empty" id="no-match" hidden>没有符合筛选条件的候选。</p>
 {% for issue in issues %}
-<section id="issue-{{ issue.pk }}" class="panel stack issue">
+<section id="issue-{{ issue.pk }}" class="panel tight issue" data-category="{{ issue.category }}" data-priority="{{ issue.priority }}" data-state="{% if issue.resolution %}resolved{% else %}{{ issue.latest_decision.decision|default:'pending' }}{% endif %}">
   <div class="row">
-    <span class="tag">{{ forloop.counter|stringformat:"02d" }}　{{ issue.get_category_display }}</span>
+    <div class="label-row"><span class="tag {% if issue.priority == 'high' %}bad{% endif %}">{{ issue.get_priority_display }}</span><small>{{ issue.get_category_display }}　{{ issue.template_ref }}</small></div>
     {% if issue.resolution %}<span class="tag good">已确认解决</span>{% elif issue.latest_decision %}<span class="tag">{{ issue.latest_decision.get_decision_display }}</span>{% else %}<span class="tag warn">待复核</span>{% endif %}
   </div>
   <h2>{{ issue.title }}</h2>
   {% if issue.explanation %}<p>{{ issue.explanation }}</p>{% endif %}
-  {% if issue.template_ref %}<p>模板引用：{{ issue.template_ref }}</p>{% endif %}
+  {% if issue.suggestion %}<p class="advice"><strong>建议</strong>　{{ issue.suggestion }}</p>{% endif %}
   {% if issue.evidence %}
-  <blockquote>
+  <div class="evidence">
     {% for item in issue.evidence %}
-    <p><a href="{% url 'submissions:detail' version.id %}#seg-{{ item.index }}">{{ item.location }}</a>：{{ item.text }}</p>
+    <a data-ref="{{ item.index }}" href="#source-{{ item.index }}">{{ item.location }}</a>
     {% endfor %}
-  </blockquote>
-  {% endif %}
+  </div>{% endif %}
   {% if issue.decisions.all %}
   <details open><summary>复核历史</summary><div class="table-scroll"><table>
     <tr><th>决定</th><th>理由</th><th>复核人</th><th>时间</th></tr>
@@ -94,7 +124,7 @@
         <button type="submit">确认解决</button>
       </form>
     {% endif %}
-      <h4>{% if issue.latest_decision %}追加复核决定{% else %}复核决定{% endif %}</h4>
+      <details><summary>{% if issue.latest_decision %}追加复核决定{% else %}复核决定{% endif %}</summary>
       <form method="post" action="{% url 'reviews:decide' issue.id %}">
         {% csrf_token %}
         <p class="actions choices">
@@ -104,7 +134,7 @@
         </p>
         <p><label>理由 <input name="reason" required maxlength="500"></label></p>
         <button type="submit">保存决定</button>
-      </form>
+      </form></details>
   {% endif %}
 </section>
 {% empty %}

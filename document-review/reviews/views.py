@@ -6,10 +6,12 @@
 提示信息用 session 一次性存放（工程未启用 django.contrib.messages，B 不改公共配置）。
 """
 
+from difflib import unified_diff
+
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.http import HttpResponseForbidden, HttpResponseNotFound
+from django.http import HttpResponse, HttpResponseForbidden, HttpResponseNotFound
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST, require_safe
 
@@ -17,6 +19,7 @@ from classroom.models import User
 from submissions.models import DocumentVersion
 from test_console import api
 
+from . import profiles, services
 from .models import Decision, ReviewTask
 from .services import decide_issue, resolve_issue, retry_review
 
@@ -55,13 +58,45 @@ def detail(request, version_id):
     status = task.status if task is not None else ReviewTask.Status.PENDING
     issues = (
         list(
-            task.issues.select_related(
-                "resolved__revision", "resolved__resolved_by"
-            ).prefetch_related("decisions__decided_by")
+            task.issues.filter(archived_in=None)
+            .select_related("resolved__revision", "resolved__resolved_by")
+            .prefetch_related("decisions__decided_by")
         )
         if task
         else []
     )
+    if request.GET.get("export") == "txt" and status == ReviewTask.Status.COMPLETED:
+        return _export(version, task, issues)
+    can_review = api.can_review(request.user, work)
+    can_change = (
+        can_review
+        and not request.is_impersonating
+        and status == ReviewTask.Status.COMPLETED
+        and not any(i.latest_decision for i in issues)
+    )
+    previous = (
+        DocumentVersion.objects.filter(work=work, number__lt=version.number)
+        .order_by("-number")
+        .first()
+        if version.number > 1
+        else None
+    )
+    changes = []
+    diff_limited = False
+    if previous:
+        if max(len(previous.segments), len(version.segments)) <= 3000:
+            changes = list(
+                unified_diff(
+                    [s["text"] for s in previous.segments],
+                    [s["text"] for s in version.segments],
+                    fromfile=f"版本 {previous.number}",
+                    tofile=f"版本 {version.number}",
+                    n=1,
+                    lineterm="",
+                )
+            )
+        else:
+            diff_limited = True
     higher_versions = DocumentVersion.objects.filter(work=work, number__gt=version.number).order_by(
         "number"
     )
@@ -75,8 +110,14 @@ def detail(request, version_id):
             "status": status,
             "status_label": ReviewTask.Status(status).label,
             "issues": issues,
-            "runs": list(task.runs.all()) if task else [],
-            "can_review": api.can_review(request.user, work),
+            "runs": list(task.runs.prefetch_related("previous_issues")) if task else [],
+            "previous": previous,
+            "changes": changes,
+            "diff_limited": diff_limited,
+            "standards": profiles.choices(work.group.teaching_class) if can_change else [],
+            "high": sum(i.priority == "high" for i in issues),
+            "categories": dict((i.category, i.get_category_display()) for i in issues),
+            "can_review": can_review,
             "higher_versions": higher_versions,
             "decision_choices": Decision.Choice.choices,
             "notice": _pop_notice(request),
@@ -169,3 +210,48 @@ def resolve(request, issue_id):
         _audit(request, "resolve", "issue", issue_id, "success")
         _set_notice(request, "success", "已记录解决结果。")
     return redirect("reviews:detail", version_id=issue.task.version_id)
+
+
+def _export(version, task, issues):
+    lines = [
+        f"{version.original_name} · 版本 {version.number}",
+        f"本地审查 · {task.profile.get('name', task.template_id)} · {task.template_version}",
+        f"共 {len(issues)} 组候选，需人工复核。",
+    ]
+    if version.no_text_pages:
+        lines.append(
+            "无可提取文字的页码　" + "、".join(map(str, version.no_text_pages)) + "。未审图片。"
+        )
+    for n, i in enumerate(issues, 1):
+        lines.extend(["", f"{n}. [{i.get_priority_display()}] {i.title}", i.explanation])
+        if i.suggestion:
+            lines.append(f"建议　{i.suggestion}")
+        lines.extend(f"{s['location']}　{s['text']}" for s in i.evidence)
+        if i.latest_decision:
+            lines.append(
+                f"最新决定　{i.latest_decision.get_decision_display()}　{i.latest_decision.reason}"
+            )
+        if i.resolution:
+            lines.append(f"已确认解决　版本 {i.resolution.revision.number}　{i.resolution.reason}")
+    response = HttpResponse("\ufeff" + "\r\n".join(lines), content_type="text/plain; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="review-{version.pk}.txt"'
+    return response
+
+
+@login_required
+@require_POST
+@transaction.atomic
+def change_standard(request, version_id):
+    version = get_object_or_404(DocumentVersion, id=version_id, review_task__isnull=False)
+    if request.is_impersonating or not api.can_review(request.user, version.work):
+        _audit(request, "standard", "version", version.pk, "denied")
+        return HttpResponseForbidden()
+    try:
+        services.change_standard(request.user, version, request.POST.get("standard", "auto"))
+    except ValidationError as exc:
+        _audit(request, "standard", "version", version.pk, "invalid")
+        _set_notice(request, "error", exc.messages[0])
+    else:
+        _audit(request, "standard", "version", version.pk, "success")
+        _set_notice(request, "success", "本地审查已更新，可在执行记录中查看上次结果。")
+    return redirect("reviews:detail", version_id=version.pk)

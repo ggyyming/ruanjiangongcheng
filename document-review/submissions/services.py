@@ -1,16 +1,18 @@
 import logging
 from pathlib import PurePosixPath
 
+from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.db import transaction
 from django.db.models import Max
 
 from classroom.models import Enrollment, StudyGroup, Work
 from reviews import services as review_services
+from reviews.profiles import profile
 from test_console import api as console_api
 
 from .models import DocumentVersion
-from .parsing import parse_document
+from .parsing import InvalidSubmission, parse_document
 from .storage import new_stored_name, private_document_storage
 
 logger = logging.getLogger(__name__)
@@ -56,6 +58,11 @@ def submit_version(user, group, raw_name, data, *, request=None):
             if not is_member or not console_api.can_submit(user, locked_group):
                 raise SubmissionNotAllowed
 
+            choice = request.POST.get("standard", "auto") if request is not None else "auto"
+            try:
+                spec = profile(parsed.segments, choice, locked_group.teaching_class)
+            except ValidationError as exc:
+                raise InvalidSubmission(exc.messages[0]) from exc
             work = Work.objects.select_for_update().filter(group_id=locked_group.pk).first()
             if work is None:
                 work = Work.objects.create(
@@ -85,6 +92,7 @@ def submit_version(user, group, raw_name, data, *, request=None):
                 no_text_pages=parsed.no_text_pages,
                 submitted_by=user,
             )
+            review_services.queue_review(version, spec)
             version_id = version.pk
             if request is not None:
                 console_api.audit(

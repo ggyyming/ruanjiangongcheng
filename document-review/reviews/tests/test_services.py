@@ -34,7 +34,7 @@ class ReviewRunTests(TestCase):
         self.version = make_version(
             self.work,
             1,
-            texts_to_segments(["## 6. 质量要求", "安全要求：登录校验。"]),
+            texts_to_segments(["# 需求规格说明书", "## 6. 质量要求", "安全要求：登录校验。"]),
         )
 
     def test_start_review_completes_and_publishes_issues(self):
@@ -42,7 +42,7 @@ class ReviewRunTests(TestCase):
         task = ReviewTask.objects.get(version=self.version)
         self.assertEqual(task.status, ReviewTask.Status.COMPLETED)
         self.assertEqual(task.template_id, "TPL-COURSE-01")
-        self.assertEqual(task.template_version, "v0.1")
+        self.assertEqual(task.template_version, "v2.0")
         # 其余七个章节缺项
         missing = Issue.objects.filter(
             task=task, category=Issue.Category.TEMPLATE, title__startswith="缺少内容项"
@@ -111,7 +111,9 @@ class ReviewSummaryTests(TestCase):
         self.teacher = make_teacher()
         self.teaching_class = make_class(self.teacher)
         self.work = make_work(self.teaching_class)
-        self.v1 = make_version(self.work, 1, texts_to_segments(["## 6. 质量要求", "登录校验。"]))
+        self.v1 = make_version(
+            self.work, 1, texts_to_segments(["# 需求规格说明书", "## 6. 质量要求", "登录校验。"])
+        )
         start_review(version_id=self.v1.id)
 
     def test_no_version(self):
@@ -362,7 +364,9 @@ class WorkIsolationTests(TestCase):
         self.work_a = make_work(self.teaching_class, group_name="甲组")
         self.work_b = make_work(self.teaching_class, group_name="乙组")
         for work in (self.work_a, self.work_b):
-            version = make_version(work, 1, texts_to_segments(["系统应尽快返回结果。"]))
+            version = make_version(
+                work, 1, texts_to_segments(["# 需求规格说明书", "系统应尽快返回结果。"])
+            )
             start_review(version_id=version.id)
         self.issue_a = Issue.objects.get(
             task__version__work=self.work_a, category=Issue.Category.VAGUE

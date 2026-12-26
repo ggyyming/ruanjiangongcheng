@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}审查标准 · 智能文档审查{% endblock %}
+{% block classroom_nav %}{% endblock %}
+{% block standards_nav %}aria-current="page"{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{% if public %}公共{% else %}本班{% endif %}审查标准</h1>
+<p>自定义标准在本机核对章节标题、空章节、占位标记和部分冲突。每次发布保留独立版本，停用后已有审查不变。</p></div>
+<div class="columns">
+<section class="panel stack">
+<h2>发布新标准</h2>
+<details><summary>从示例文档提取标题</summary>
+<form class="stack" method="post" enctype="multipart/form-data">{% csrf_token %}
+<label>仅在本机提取，不保存文件。提取会替换下方草稿。<input type="file" name="source" accept=".txt,.md,.pdf,.docx" required></label>
+<button class="secondary" name="import">提取并预览</button></form></details>
+{% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+<form method="post" class="stack">{% csrf_token %}{{ form.as_p }}
+<button>发布{% if public %}公共{% else %}本班{% endif %}标准</button></form>
+</section>
+<aside class="stack"><h2>已发布标准</h2>
+{% for item in items %}
+<section class="panel tight stack">
+<div class="row"><h3>{{ item.name }} · #{{ item.pk }}</h3><span class="tag">{% if item.active %}使用中{% else %}已停用{% endif %}</span></div>
+<small>{{ item.course|default:"所有班级" }} · {{ item.created_at|date:"Y-m-d H:i" }}</small>
+<p>{{ item.sections|join:" / " }}</p>
+{% if item.active %}<form method="post">{% csrf_token %}<button class="secondary small" name="retire" value="{{ item.pk }}">停用标准</button></form>{% endif %}
+</section>{% empty %}<p class="panel empty">暂无自定义标准。仍可使用内置标准。</p>{% endfor %}
+</aside></div>
+{% endblock %}

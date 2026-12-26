@@ -97,7 +97,7 @@ class WorkflowTests(TempStorageMixin, TransactionTestCase):
             self.assertEqual(task.runs.count(), 2)
 
     def test_summary_query_count_is_bounded(self):
-        version = self.submit("尽快返回\n" * 100)
+        version = self.submit("\n".join(f"R-{n:03} 用户提交申请" for n in range(100)))
         with CaptureQueriesContext(connection) as queries:
             summary = review_summary(version.work_id)
         self.assertGreaterEqual(summary["pending_count"], 100)

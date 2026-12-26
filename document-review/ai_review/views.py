@@ -8,6 +8,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
 from classroom.models import User, Work
+from reviews.profiles import NAMES, profile
 from submissions.models import DocumentVersion
 from test_console import api
 
@@ -42,17 +43,24 @@ def work_review(request, work_id):
             raise Http404 from None
 
     blocked = ""
+    size = 0
+    standard = "general"
     if not version:
         blocked = "此作品还没有可审查的版本。"
-    elif (
-        os.getenv("DEEPSEEK_REVIEW_ENABLED") != "1" or not os.getenv("DEEPSEEK_API_KEY", "").strip()
-    ):
-        blocked = "未启用 DeepSeek 或未配置密钥。本地规则审查仍可使用。"
     else:
-        try:
-            deepseek.prepare(version.segments)
-        except deepseek.ReviewError as exc:
-            blocked = str(exc)
+        task = getattr(version, "review_task", None)
+        spec = (task and task.profile) or profile(version.segments)
+        standard = spec["key"] if spec["key"] in NAMES else "general"
+        size = len(deepseek.serialize(version.segments).encode())
+        if size > deepseek.MAX_INPUT_BYTES:
+            blocked = "超过单次 120,000 字节上限，未发送。请继续使用本地审查。"
+        elif not any(s["text"].strip() for s in version.segments):
+            blocked = "没有可审查的正文。"
+        elif (
+            os.getenv("DEEPSEEK_REVIEW_ENABLED") != "1"
+            or not os.getenv("DEEPSEEK_API_KEY", "").strip()
+        ):
+            blocked = "未启用 DeepSeek 或未配置密钥。本地规则审查仍可使用。"
 
     if request.method == "POST":
         if blocked:
@@ -61,7 +69,7 @@ def work_review(request, work_id):
         expected = request.session.get("ai_confirmation")
         if (
             not token
-            or expected != [user.pk, version.pk, token]
+            or expected != [user.pk, version.pk, standard, token]
             or request.POST.get("consent") != "yes"
         ):
             return HttpResponseBadRequest("请重新打开指定版本并确认发送与计费。")
@@ -73,7 +81,7 @@ def work_review(request, work_id):
         if created:
             try:
                 attempt.returned_model, attempt.issues = deepseek.review(
-                    version.segments, os.environ["DEEPSEEK_API_KEY"].strip()
+                    version.segments, os.environ["DEEPSEEK_API_KEY"].strip(), standard
                 )
             except deepseek.ReviewError as exc:
                 attempt.error = str(exc)
@@ -83,7 +91,7 @@ def work_review(request, work_id):
     confirmation = None
     if not blocked:
         confirmation = str(uuid.uuid4())
-        request.session["ai_confirmation"] = [user.pk, version.pk, confirmation]
+        request.session["ai_confirmation"] = [user.pk, version.pk, standard, confirmation]
     return render(
         request,
         "ai_review/work.html",
@@ -92,6 +100,8 @@ def work_review(request, work_id):
             "versions": versions.values_list("number", flat=True),
             "version": version,
             "model": deepseek.MODEL,
+            "input_size": f"{size:,}",
+            "standard_name": NAMES[standard],
             "blocked": blocked,
             "confirmation": confirmation,
             "attempts": Review.objects.filter(version=version).order_by("-pk"),

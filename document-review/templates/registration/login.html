@@ -1,17 +1,17 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}登录 · 需求文档智能审查{% endblock %}
+{% block title %}登录 · 智能文档审查{% endblock %}
 {% block body_class %}login{% endblock %}
 {% block header %}{% endblock %}
 {% block content %}
 <div class="cover">
-    <div class="brand"><img src="{% static 'review/mark.svg' %}" width="40" height="40" alt="">需求文档智能审查</div>
+    <div class="brand"><img src="{% static 'review/mark.svg' %}" width="40" height="40" alt="">智能文档审查</div>
     <div class="intro">
         <h1>让每一次修订<br>都有迹可循</h1>
-        <p>提交需求文档，定位问题，跟进教师复核与修订。</p>
+        <p>按文档类型检查内容，对照原文核实问题，跟进修订。</p>
         <img class="art" src="{% static 'review/papers.svg' %}" alt="">
     </div>
-    <span class="edition">DOCUMENT REVIEW　 /　 COURSE EDITION</span>
+    <span class="edition">DOCUMENT REVIEW</span>
 </div>
 <section class="signin">
     <form method="post">

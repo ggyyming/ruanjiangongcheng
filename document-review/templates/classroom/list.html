@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% load static %}
 {% block content %}
 <div class="page-head row">
     <div><h1>我的教学班</h1><p>{% if user.role == "teacher" %}管理小组、跟踪提交进度并复核审查结果。{% else %}进入教学班，查看小组作品与教师反馈。{% endif %}</p></div>
@@ -18,10 +17,4 @@
     <p>{% if user.role == "teacher" %}创建第一个教学班后，即可邀请学生和分配小组。{% else %}请向教师获取邀请码，加入后等待教师分组。{% endif %}</p></section>
 {% endfor %}
 </div>
-<section class="library-banner practice">
-    <img src="{% static 'review/papers.svg' %}" alt="">
-    <div><h2>审查测试文档库</h2>
-    <p>从图书预约的三版需求开始，练习定位问题、逐项复核与确认解决。</p></div>
-    <a class="button secondary" href="{% url 'submissions:library' %}">浏览测试文档 <svg><use href="#arrow"/></svg></a>
-</section>
 {% endblock %}
